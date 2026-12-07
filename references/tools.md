@@ -15,7 +15,7 @@ investigation does not depend on it: in another environment, use whatever MCPs a
 | jbang + Java 17+ | runs the database MCP (drivers from Maven Central) | PATH (`INSTALL_JBANG=1 install.sh`, `install.ps1 -InstallJbang`) |
 | jq, curl, Git Bash | `.sh` scripts | PATH |
 | PowerShell 7 | `correlation.ps1` | PATH |
-| Python 3 (optional) | `thread_dump_summary.py` | PATH (or `wsl python3`) |
+| Python 3 (optional) | `thread_dump_summary.py` | PATH (or `wsl python3`). On Windows, `python3`/`python` in `WindowsApps` may be the Store shortcut, not Python: check with `python3 --version` (it prints "Python não foi encontrado"/"was not found") and fall back to `py -3` or `wsl python3`. From Git Bash, run `MSYS_NO_PATHCONV=1 wsl python3 -I $(wsl wslpath -a "C:/.../thread_dump_summary.py") $(wsl wslpath -a "C:/.../dump.txt")`: without it Git Bash rewrites the `/mnt/c/...` paths into `C:/Program Files/Git/mnt/c/...` ("can't open file"); `2>/dev/null` hides WSL's proxy warning |
 | Eclipse MAT (optional) | `heap_dump_report` | `MAT_HOME` or `ParseHeapDump` on the PATH |
 
 **Clients.** Claude Code (`claude mcp add-json --scope user`) and GitHub Copilot — VS Code and Copilot CLI share
