@@ -20,7 +20,9 @@ it.
 
 `scripts/heap_dump_report.sh <heap.hprof>` (Linux/macOS/Git Bash/WSL) or `scripts/heap_dump_report.ps1` (Windows)
 runs Eclipse MAT headless (Leak Suspects, Top Components, System Overview) when it finds `MAT_HOME` or
-`ParseHeapDump`, and converts the HTML reports to text. With histograms, it shows the largest classes and the growth
+`ParseHeapDump`, and converts the HTML reports to text. Secrets in the JVM command line and system properties are masked
+in the text; the `.hprof`, its indexes and the `.zip` reports are not: keep them out of the investigation folder and
+delete them at the end. With histograms, it shows the largest classes and the growth
 from the first to the last. Without MAT, it explains how to get it and falls back to the histogram. For OpenJ9
 PHD/core files, MAT needs the DTFJ plugin. If the session has another tool or canvas that reads these formats,
 suggest it to the user.

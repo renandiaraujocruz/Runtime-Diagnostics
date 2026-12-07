@@ -25,7 +25,12 @@ html_to_text() {
     sed -e 's/<br[^>]*>/\n/gI' -e 's/<\/\(tr\|p\|div\|h[1-6]\|li\)>/\n/gI' -e 's/<\/t[dh]>/ | /gI' -e 's/<[^>]*>//g' \
         -e 's/&nbsp;/ /g' -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e 's/&raquo;/»/g' -e 's/&#[0-9]*;//g' \
         -e 's/&amp;/\&/g' -e 's/Skip to main content//g' "$@" \
-        | tr -s ' \t' ' ' | sed -e 's/^ //' | grep -v '^[ |]*$' || true
+        | tr -s ' \t' ' ' | sed -e 's/^ //' | mask_secrets | grep -v '^[ |]*$' || true
+}
+
+# The reports quote the JVM command line and system properties: values of password/secret/token keys become ****
+mask_secrets() {
+    sed -E 's/([A-Za-z0-9_.-]*(password|passwd|pwd|senha|secret|token|credential|apikey|api_key)[A-Za-z0-9_.-]*[ ]?[=:|][ ]?)[^ |,;]+/\1****/gI'
 }
 
 if [[ "$1" == *.hprof || "$1" == *.hprof.gz || "$1" == *.bin ]]; then
