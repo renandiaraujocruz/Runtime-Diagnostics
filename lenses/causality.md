@@ -20,6 +20,7 @@ scripts/prometheus-csv.sh ws_s  '<web service average time by (server)>' now-24h
 NO_HEADER=1 scripts/prometheus-csv.sh mdb_s '<consumer average time by (server)>' now-24h now 60 >> series.csv
 NO_HEADER=1 scripts/prometheus-csv.sh conn_s '<connection hold time by (server)>' now-24h now 60 >> series.csv
 pwsh scripts/correlation.ps1 -Path series.csv -Pairs 'ws_s|*~mdb_s|*' -Controls conn_s
+# several pairs: 'a|*~b|*,c|*~d|*' (works with both -File and -Command)
 ```
 
 By default the suffix is made of **every label** of the series. Labels that change on restarts (the exporter's

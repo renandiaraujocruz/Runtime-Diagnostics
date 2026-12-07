@@ -137,8 +137,12 @@ function F2($v) { if ($null -eq $v -or [double]::IsNaN($v)) { 'n/a' } else { $v.
 
 # --- expansion of pairs with a suffix wildcard
 # A List keeps each pair as one item (a pipeline with a single array output would be unrolled)
+# pwsh -File passes "a~b,c~d" as one string: split on commas so several pairs work in both call styles
+$Pairs = @($Pairs | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$Controls = @($Controls | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $list = [Collections.Generic.List[object]]::new()
 foreach ($pair in $Pairs) {
+    if ($pair -notlike '*~*') { Write-Error "invalid pair (expected seriesA~seriesB): $pair" }
     $a, $b = $pair -split '~', 2
     if ($a -like '*|`*' -and $b -like '*|`*') {
         $pa = $a.TrimEnd('*'); $pb = $b.TrimEnd('*')
@@ -146,6 +150,9 @@ foreach ($pair in $Pairs) {
             $suf = $s.Substring($pa.Length); if ($series.ContainsKey($pb + $suf)) { $list.Add(@($s, ($pb + $suf), $suf)) }
         }
     } else { $list.Add(@($a, $b, '')) }
+}
+if ($list.Count -eq 0) {
+    Write-Error ("no pair matched any series: " + ($Pairs -join ', ') + ". Run without -Pairs to list the series; with *, both sides need the same label suffix.")
 }
 
 foreach ($p in $list) {
