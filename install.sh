@@ -110,8 +110,8 @@ if [ -L "$stale" ] && [ "$(cd "$stale" && pwd -P)" = "$real" ]; then
 fi
 
 # 4. Executable scripts and line endings (CRLF breaks bash)
-chmod +x "$here"/*.sh "$here"/scripts/*.sh "$here"/scripts/*.py "$here"/scripts/mcp/*.sh 2>/dev/null || true
-if grep -l $'\r' "$here"/*.sh "$here"/scripts/*.sh "$here"/scripts/*.py "$here"/scripts/mcp/*.sh >/dev/null 2>&1; then
+chmod +x "$here"/*.sh "$here"/scripts/*.sh "$here"/scripts/*.py "$here"/scripts/mcp/*.sh "$here"/scripts/remote/run.sh 2>/dev/null || true
+if grep -l $'\r' "$here"/*.sh "$here"/scripts/*.sh "$here"/scripts/*.py "$here"/scripts/mcp/*.sh "$here"/scripts/remote/*.sh >/dev/null 2>&1; then
     warn "some scripts have CRLF; run: git -C \"$here\" add --renormalize . (.gitattributes pins LF)"
 fi
 

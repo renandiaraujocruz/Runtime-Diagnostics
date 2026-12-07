@@ -31,9 +31,9 @@ started the conversation in. Script output in English is translated when shown.
 | Folder | Contents |
 |---|---|
 | `lenses/` | **how to analyze** each kind of evidence: triage, metrics (RED/USE), database, causality, window comparison; JVM: thread dump, heap, GC log, Java antipatterns |
-| `references/` | **how to operate** each tool: discovery, tools, MCPs and tunnels, Grafana, SQL Server, DB2, WebSphere |
+| `references/` | **how to operate** each tool: discovery, tools, MCPs and tunnels, remote collection, Grafana, SQL Server, DB2, WebSphere |
 | `templates/` | context, evidence, finding, hypothesis, report, validation plan |
-| `scripts/` | collection and analysis (ready SQL for SQL Server and DB2, dump parsers, correlation, window comparison) |
+| `scripts/` | collection and analysis (ready SQL for SQL Server and DB2, remote JVM/host collection in `remote/`, dump parsers, correlation, window comparison) |
 
 ## Rules that do not change
 
@@ -43,7 +43,9 @@ started the conversation in. Script output in English is translated when shown.
   (`write_query`, `create_table`, …) are not used to investigate. The skill's own `databases` MCP has none.
 - **Collection** (thread dump, javacore, heap dump, histogram, enabling a log): if you have access, **ask and run it**
   with the user's authorization; without access, hand over the exact command and when to run it. A heap dump pauses
-  the process and contains sensitive data: say so first.
+  the process and contains sensitive data: say so first. On remote servers and containers use the known scripts of
+  `scripts/remote/` through `run.sh` (ssh, kubectl, oc): show the script and the command, run only after explicit
+  authorization, in a terminal where **the user types the credentials** (`references/remote-collection.md`).
 - **Changes to the environment** (index, parameter, restart, new panel, fix script, issue): produce the script or
   text with a **rollback** and an explanation of gain and cost. Run it only with access **and** the user's explicit
   authorization for that action; otherwise, hand it to the responsible team.
@@ -100,9 +102,10 @@ For each source, the lens says what to look for; the reference says how to opera
 |---|---|---|
 | Database: who causes and who suffers, expensive queries, deadlocks, isolation | `lenses/database.md` | `references/sqlserver.md`, `references/db2.md`, `scripts/sql/<database>/` |
 | Application and server metrics (RED/USE, pools, runtime) | `lenses/app-metrics-red-use.md` | `references/grafana.md`, `references/websphere.md` |
-| JVM thread dump / javacore | `lenses/jvm-thread-dump.md` | `scripts/thread_dump_summary.py`, `scripts/thread-dump.sh` |
-| JVM heap dump / histogram / native memory | `lenses/jvm-heap.md` | `scripts/heap_dump_report.{sh,ps1}` |
-| JVM GC log | `lenses/jvm-gc-log.md` | — |
+| JVM thread dump / javacore | `lenses/jvm-thread-dump.md` | collect: `scripts/remote/run.sh jvm-thread-dumps`; analyze: `scripts/thread_dump_summary.py`, `scripts/thread-dump.sh` |
+| JVM heap dump / histogram / native memory | `lenses/jvm-heap.md` | collect: `run.sh jvm-histogram`, `jvm-heap-dump`, `jvm-info`; analyze: `scripts/heap_dump_report.{sh,ps1}` |
+| JVM GC log / GC behaviour | `lenses/jvm-gc-log.md` | `run.sh jvm-gc-sample` when there is no GC log |
+| Host or container (CPU per thread, memory, limits) | `lenses/app-metrics-red-use.md` (USE) | `run.sh os-snapshot` |
 | Other runtimes | `lenses/<runtime>-*.md` when present | the runtime's own tools |
 | Logs and traces | errors grouped by signature, first/last occurrence, request ids | logs/traces MCP, if any |
 

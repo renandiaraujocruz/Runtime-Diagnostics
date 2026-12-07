@@ -11,7 +11,7 @@ investigation does not depend on it: in another environment, use whatever MCPs a
 | Skill | Claude Code and GitHub Copilot | folder in `~/.agents/skills` (read by Copilot) and link in `~/.claude/skills` |
 | MCP `grafana` (mcp-grafana) | dashboards, PromQL, SQL through a datasource | `~/.local/bin/mcp-grafana`; `GRAFANA_URL` in the MCP config; token in the system credential store |
 | MCP `databases` (`scripts/mcp/DbMcp.java`) | read-only SQL on every connection: SQL Server, DB2, PostgreSQL | connections in `~/.config/runtime-diagnostics/connections.json`; passwords in the system credential store |
-| ssh / kubectl / oc (optional) | database tunnels | PATH |
+| ssh / kubectl / oc (optional) | database tunnels, remote collection (`scripts/remote/run.sh`) | PATH |
 | jbang + Java 17+ | runs the database MCP (drivers from Maven Central) | PATH (`INSTALL_JBANG=1 install.sh`, `install.ps1 -InstallJbang`) |
 | jq, curl, Git Bash | `.sh` scripts | PATH |
 | PowerShell 7 | `correlation.ps1` | PATH |

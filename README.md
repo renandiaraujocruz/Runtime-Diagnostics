@@ -64,6 +64,12 @@ A database reachable only through a bastion host or a cluster gets a tunnel (`--
 login), otherwise it answers with the command to run, and `connection.sh tunnel <name>` runs it so you type the
 credentials.
 
+## Remote collection
+
+`scripts/remote/run.sh` runs known, reviewable collection scripts (thread dumps, `jstat`, histograms, heap dump, host
+snapshot) on a server or container through ssh, kubectl or oc, with the credentials typed by you in the terminal and
+nothing installed on the target (`references/remote-collection.md`).
+
 ## Layout
 
 | Path | Contents |
@@ -76,6 +82,7 @@ credentials.
 | `scripts/thread_dump_summary.py`, `scripts/thread-dump.sh` | HotSpot and javacore thread dump summary (Python; awk fallback) |
 | `scripts/heap_dump_report.{sh,ps1}` | headless Eclipse MAT on `.hprof`, or growth between histograms |
 | `scripts/*.sh`, `scripts/correlation.ps1` | analysis on the common CSV formats (`time,series,value` and `key,metric,value`) |
+| `scripts/remote/` | known collections on remote servers and containers (thread dumps, jstat, histograms, heap dump, host snapshot) through ssh, kubectl or oc |
 | `install.*`, `connection.*`, `scripts/mcp/` | installation, connection registration, the read-only database MCP and the launchers that read the credential store |
 
 ## Adding a runtime
