@@ -2,7 +2,10 @@
 -- Monitoring settings for diagnostics - DB2 LUW 11.5 (run as DBADM/SQLADM)
 -- Fill it in with scripts/fill-template.sh:
 --   scripts/fill-template.sh scripts/sql/db2/02-monitoring.sql DATABASE=MYDB EVMON=MON_LOCKS \
---       EVMON_SCHEMA=MONITOR LOCKWAIT_THRESHOLD_US=10000000 > /tmp/02.sql
+--       EVMON_SCHEMA=MONITOR LOCKWAIT_THRESHOLD_US=10000000 \
+--       PREV_REQ=NONE PREV_OBJ=BASE PREV_DEADLOCK=WITHOUT_HIST PREV_LOCKTIMEOUT=NONE PREV_LOCKWAIT=NONE PREV_LW_THRESH=5000000 > /tmp/02.sql
+--   PREV_*: the CURRENT values (MONITORING_CONFIG column of the check-access block), used by the rollback so it
+--   restores what was there instead of factory values. Items already at the target value change nothing.
 --   db2 -tvf /tmp/02.sql
 -- Each item explains gain and cost; database parameters take effect immediately (no restart).
 -- To see the current state: check-access block of scripts/sql/db2/queries.sql.
@@ -59,4 +62,6 @@ CONNECT RESET;
 
 -- Rollback:
 --   SET EVENT MONITOR {{EVMON}} STATE 0; DROP EVENT MONITOR {{EVMON}};
---   UPDATE DB CFG FOR {{DATABASE}} USING MON_REQ_METRICS NONE MON_OBJ_METRICS NONE MON_DEADLOCK WITHOUT_HIST;
+--   UPDATE DB CFG FOR {{DATABASE}} USING MON_REQ_METRICS {{PREV_REQ}} MON_OBJ_METRICS {{PREV_OBJ}} MON_DEADLOCK {{PREV_DEADLOCK}}
+--       MON_LOCKTIMEOUT {{PREV_LOCKTIMEOUT}} MON_LOCKWAIT {{PREV_LOCKWAIT}} MON_LW_THRESH {{PREV_LW_THRESH}};
+--   (the event monitor: only if this script created it)

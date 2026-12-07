@@ -29,7 +29,7 @@ Generate the scripts for the DBA with `scripts/fill-template.sh` on:
   `SYSMON`) and `SELECT` on the event monitor tables, to a `USER` or `GROUP` (`GRANTEE_TYPE`), **one run per
   database**. In DB2 the user lives in the OS/LDAP; the script only grants access.
 - `scripts/sql/db2/02-monitoring.sql` — monitoring parameters and the lock event monitor, each item with gain and
-  cost.
+  cost. Fill `PREV_*` with the current values from `check-access`: the rollback restores them.
 - `scripts/sql/db2/03-historical-collection.sql` — scheduled counter collection (DB2 has no Query Store); feeds
   `hourly-series.sql`.
 
