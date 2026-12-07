@@ -1,0 +1,37 @@
+# Lens: JVM memory (heap dump, histogram, native memory)
+
+Heap dumps are binary and huge: **never** read an `.hprof`/`.phd` into the context. Analyze reports generated from
+it.
+
+## Collection (say exactly this when it is missing; run it only with access and authorization)
+
+- **Warn first**: a heap dump **pauses the JVM** (seconds to minutes), is as large as the used heap and contains
+  **sensitive data**. Prefer a server out of the load balancer or a quiet time.
+- **HotSpot**: `jcmd <pid> GC.heap_dump /path/heap.hprof`; automatic with
+  `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps`.
+- **OpenJ9 / IBM J9**: `jcmd <pid> Dump.heap` or `-Xdump:heap` (PHD format; `-Xdump:system` produces a core for MAT
+  with DTFJ). On WebSphere, `generateHeapDump` through wsadmin.
+- **Cheap alternative (no long pause)**: class histogram `jcmd <pid> GC.class_histogram > histo-<time>.txt`
+  (or `jmap -histo:live`). Take 2 or 3 over time to see growth.
+- **Native memory** (high RSS with a normal heap): `-XX:NativeMemoryTracking=summary` +
+  `jcmd <pid> VM.native_memory summary` (HotSpot); `-Xdump:java` + the `NATIVEMEMINFO` section of the javacore (OpenJ9).
+
+## Pre-processing
+
+`scripts/heap_dump_report.sh <heap.hprof>` (Linux/macOS/Git Bash/WSL) or `scripts/heap_dump_report.ps1` (Windows)
+runs Eclipse MAT headless (Leak Suspects, Top Components, System Overview) when it finds `MAT_HOME` or
+`ParseHeapDump`, and converts the HTML reports to text. With histograms, it shows the largest classes and the growth
+from the first to the last. Without MAT, it explains how to get it and falls back to the histogram. For OpenJ9
+PHD/core files, MAT needs the DTFJ plugin. If the session has another tool or canvas that reads these formats,
+suggest it to the user.
+
+## What to look for
+
+- **Leak suspect**: one object/class retaining a large part of the heap; follow the path to the GC roots (static
+  collections, caches without expiry, `ThreadLocal`, listeners never removed, HTTP sessions).
+- **Growth between histograms**: classes whose instance count only goes up.
+- **Large `byte[]`/`char[]`/`String`**: whole payload in memory, logging huge objects, unbounded query (ORM fetching
+  every row).
+- Many duplicate strings or boxed primitives → efficiency opportunity.
+- Heap fine, RSS high → native memory (direct buffers, threads, metaspace, JNI): NMT and container limits.
+- Correlate with GC (`lenses/jvm-gc-log.md`): old gen floor after GC rising over time = leak.

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Downloads a Prometheus series (directly or through Grafana's datasource proxy) as CSV time,series,value.
+# The series gets the given name + the label values (e.g. ws_s|server1), as correlation.ps1 expects.
+#
+# Usage: prometheus-csv.sh <name> '<PromQL expr>' [start] [end] [step_s] >> series.csv
+#   start/end: epoch, "now", "now-6h", "2026-11-19 10:00" (local time)   default: now-6h .. now
+#   step_s: default 60
+# Source (one of the two):
+#   PROMETHEUS_URL=https://prometheus.example                      (direct API)
+#   GRAFANA_URL + GRAFANA_SERVICE_ACCOUNT_TOKEN + PROMETHEUS_UID    (Grafana proxy)
+# The time,series,value header is printed by default; NO_HEADER=1 to append to an existing file.
+set -euo pipefail
+export LC_ALL=C.UTF-8
+
+name="${1:?name}"; expr="${2:?expression}"; from="${3:-now-6h}"; to="${4:-now}"; step="${5:-60}"
+
+to_epoch() {
+    case "$1" in
+        now) date +%s ;;
+        now-*) local q="${1#now-}" n u; n="${q%[smhd]}"; u="${q: -1}"
+               case "$u" in s) m=1;; m) m=60;; h) m=3600;; d) m=86400;; esac
+               echo $(( $(date +%s) - n * m )) ;;
+        *[!0-9]*) date -d "$1" +%s ;;
+        *) echo "$1" ;;
+    esac
+}
+start=$(to_epoch "$from"); end=$(to_epoch "$to")
+# Align to the step: series downloaded at different moments fall on the same minutes and can be joined
+start=$(( start / step * step )); end=$(( end / step * step ))
+
+curl_opts=(-s --fail-with-body -G)
+[[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]] && curl_opts+=(--ssl-no-revoke)
+if [ -n "${PROMETHEUS_URL:-}" ]; then
+    url="${PROMETHEUS_URL%/}/api/v1/query_range"
+else
+    : "${GRAFANA_URL:?set PROMETHEUS_URL or GRAFANA_URL}"; : "${PROMETHEUS_UID:?set PROMETHEUS_UID}"
+    url="${GRAFANA_URL%/}/api/datasources/proxy/uid/$PROMETHEUS_UID/api/v1/query_range"
+    curl_opts+=(-H "Authorization: Bearer ${GRAFANA_SERVICE_ACCOUNT_TOKEN:?set GRAFANA_SERVICE_ACCOUNT_TOKEN}")
+fi
+
+response=$(curl "${curl_opts[@]}" "$url" --data-urlencode "query=$expr" --data-urlencode "start=$start" \
+    --data-urlencode "end=$end" --data-urlencode "step=$step")
+[ "$(jq -r .status <<<"$response")" = success ] || { jq -r '.error // .' <<<"$response" >&2; exit 2; }
+
+[ "${NO_HEADER:-0}" = 1 ] || echo "time,series,value"
+jq -r --arg n "$name" '
+  .data.result[]
+  | ([.metric | to_entries[] | select(.key != "__name__") | .value] | join("|")) as $r
+  | ($n + (if $r == "" then "" else "|" + $r end)) as $s
+  | .values[] | select(.[1] != "NaN" and .[1] != "+Inf" and .[1] != "-Inf")
+  | [ (.[0] | localtime | strftime("%Y-%m-%dT%H:%M:%S")), $s, (.[1] | tonumber) ] | @csv' <<<"$response"
