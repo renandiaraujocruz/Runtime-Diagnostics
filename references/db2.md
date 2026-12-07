@@ -68,4 +68,9 @@ Generate the scripts for the DBA with `scripts/fill-template.sh` on:
 - **`mon_req_metrics = NONE` gives zeros, not errors**: the `check-access` block flags it in `REQ_METRICS_WARNING`;
   the real database counters are in `SYSIBMADM.SNAPDB` (a real case: 4,209 commits in `MON_GET_DATABASE` against
   146.8 million in `SNAPDB` over the same activation). Read the database volume from `SNAPDB` or from the exporter.
+- **A young package cache makes the ranking worthless**: `GRANT`, `REVOKE`, DDL, `RUNSTATS` and `FLUSH PACKAGE CACHE`
+  invalidate the dependent statements, and a mass grant script can fill the cache with its own statements (a real
+  case: 5,138 `GRANT`s pushed out the whole workload in 30 s). The `costly-queries` block shows `CACHE_AGE_MIN`
+  (age of the oldest entry with executions): under 60 minutes, say the ranking covers only that window and repeat it
+  later, or use the historical collection.
 - **Reserved words**: quote output aliases such as `"KEY"`, `"VALUE"`, `"TIME"` (the scripts already do).

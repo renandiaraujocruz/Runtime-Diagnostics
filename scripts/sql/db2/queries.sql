@@ -101,12 +101,21 @@ FETCH FIRST 50 ROWS ONLY;
 -- @block costly-queries
 -- Package cache: cumulative since the statement entered the cache (there is no hour window as in
 -- the Query Store; for history, scripts/sql/db2/03-historical-collection.sql).
-SELECT NUM_EXECUTIONS AS EXECUTIONS, DEC(TOTAL_CPU_TIME / 1e6, 12, 1) AS CPU_S,
+-- CACHE_AGE_MIN = age of the oldest entry that has executions, and DDL_GRANT_PCT = share of the cache taken by
+-- GRANT/REVOKE/DDL. Under 60 min or a high share: the cache was invalidated or flooded (grant script, DDL, RUNSTATS,
+-- FLUSH PACKAGE CACHE) and the ranking covers only that window; say so and repeat later (references/db2.md).
+WITH C AS (SELECT * FROM TABLE(MON_GET_PKG_CACHE_STMT(NULL, NULL, NULL, -2))),
+AGE AS (SELECT TIMESTAMPDIFF(4, CHAR(CURRENT TIMESTAMP - MIN(CASE WHEN NUM_EXECUTIONS > 0 THEN INSERT_TIMESTAMP END))) AS CACHE_AGE_MIN,
+               DEC(100.0 * SUM(CASE WHEN SUBSTR(LTRIM(STMT_TEXT), 1, 6) IN ('GRANT ', 'REVOKE', 'CREATE', 'ALTER ', 'DROP  ', 'DROP T', 'DROP I', 'DROP V')
+                                    THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 5, 1) AS DDL_GRANT_PCT
+        FROM C)
+SELECT AGE.CACHE_AGE_MIN, AGE.DDL_GRANT_PCT,
+       NUM_EXECUTIONS AS EXECUTIONS, DEC(TOTAL_CPU_TIME / 1e6, 12, 1) AS CPU_S,
        DEC(STMT_EXEC_TIME / NULLIF(NUM_EXECUTIONS, 0), 12, 1) AS AVG_MS,
        DEC(ROWS_READ / 1e6, 14, 1) AS ROWS_READ_MI, DEC(LOCK_WAIT_TIME / 1000.0, 12, 1) AS LOCK_S,
-       LOCK_WAITS, DEADLOCKS, LOCK_TIMEOUTS, EFFECTIVE_ISOLATION AS ISOLATION,
+       LOCK_WAITS, DEADLOCKS, LOCK_TIMEOUTS, EFFECTIVE_ISOLATION AS ISOLATION, INSERT_TIMESTAMP AS IN_CACHE_SINCE,
        HEX(EXECUTABLE_ID) AS EXECUTABLE_ID, VARCHAR(SUBSTR(STMT_TEXT, 1, 150), 150) AS QUERY_TEXT
-FROM TABLE(MON_GET_PKG_CACHE_STMT(NULL, NULL, NULL, -2))
+FROM C, AGE
 ORDER BY TOTAL_CPU_TIME DESC   -- <-- criterion: ROWS_READ, LOCK_WAIT_TIME, NUM_EXECUTIONS
 FETCH FIRST 25 ROWS ONLY;
 
