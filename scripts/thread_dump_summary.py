@@ -58,11 +58,16 @@ IDLE_MARKERS = (
     "SynchronousQueue", "ArrayBlockingQueue.take", "DelayedWorkQueue.take", "LinkedTransferQueue",
     "ForkJoinPool.awaitWork", "EPoll.wait", "EPollArrayWrapper.epollWait",
     "WindowsSelectorImpl", "KQueue.poll", "SelectorImpl.select", "ServerSocketChannelImpl.accept",
-    "Socket.accept", "ReferenceQueue.remove", "Reference.waitForReferencePendingList",
+    "Socket.accept", "socketAccept", "ReferenceQueue.remove", "Reference.waitForReferencePendingList",
     "TaskQueue.take", "CleanerImpl.run",
     # IBM WebSphere / OpenJ9 idle workers
     "BoundedBuffer.waitGet", "AsyncLibrary.aio_getioev", "ResultHandler.runEventProcessingLoop",
     "AlarmThread.run", "SelectorImpl.doSelect",
+)
+# Idle only when right below the wait (top 3 frames): the same frames sit at the bottom of a thread running a task.
+IDLE_TOP_MARKERS = (
+    "TimerThread.mainLoop",                  # java.util.Timer waiting for the next task
+    "EnhancedQueueExecutor$ThreadBody.run", # JBoss/WildFly (jboss-threads) pool worker waiting for a task
 )
 
 
@@ -134,7 +139,7 @@ def parse_javacore(text):
     for t in threads:
         t["locked"] = [(a, c) for a, c in t["locked"] if a not in t["released"]]
         del t["released"]
-    return threads, j9_deadlocks(text)
+    return mark_contention(threads), j9_deadlocks(text)
 
 
 def j9_deadlocks(text):
@@ -200,7 +205,7 @@ def parse_dump(text):
         t["locked"] = [(a, c) for a, c in t["locked"] if a not in t["released"]]
         del t["released"]
     deadlocks = [d.strip()[:3000] for d in DEADLOCK_RE.findall(text)]
-    return threads, deadlocks
+    return mark_contention(threads), deadlocks
 
 
 def split_dumps(path):
@@ -219,11 +224,23 @@ def is_internal(t):
     return not t["frames"]
 
 
+def mark_contention(threads):
+    """Flags threads holding a monitor another thread is waiting for. Only those locks keep a thread out of
+    "idle": NIO selectors always hold their own monitors (lockAndDoSelect) and on JDK 8 a TimerThread in
+    Object.wait() still prints "- locked" without "- waiting on", so counting every held lock made idle
+    selectors, acceptors and timers look stuck."""
+    contended = {t["waiting_lock"][0] for t in threads if t["waiting_lock"]}
+    for t in threads:
+        t["holds_contended"] = any(a in contended for a, _ in t["locked"])
+    return threads
+
+
 def is_idle(t):
-    if t["locked"] or t["waiting_lock"]:
+    if t["waiting_lock"] or t.get("holds_contended", bool(t["locked"])):
         return False
     head = " ".join(t["frames"][:8])
-    return any(m in head for m in IDLE_MARKERS)
+    top = " ".join(t["frames"][:3])
+    return any(m in head for m in IDLE_MARKERS) or any(m in top for m in IDLE_TOP_MARKERS)
 
 
 def is_noise(t):
