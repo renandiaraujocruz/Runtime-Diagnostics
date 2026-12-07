@@ -1,9 +1,15 @@
 -- Snapshot of cumulative counters in the common KEY,METRIC,VALUE format (same format as
 -- scripts/sql/sqlserver/counters.sql). Run it twice with an interval and pass both CSVs
--- to scripts/rates.sh. Keys: database|<name>, snapshot|<name>, wait|<type>, query|<executable_id>, table|<name>.
+-- to scripts/rates.sh. Keys: meta|sample, database|<name>, snapshot|<name>, wait|<type>, query|<executable_id>, table|<name>.
+-- meta|sample,epoch is the sample time on the database clock: rates.sh uses it when the interval is not given.
 -- With mon_req_metrics = NONE the database| and wait| metrics are zero (except cpu_us and a few waits):
 -- read the volume from the snapshot| keys (SYSIBMADM.SNAPDB, independent of that parameter). The query metrics
 -- (package cache) depend on mon_act_metrics.
+SELECT 'meta|sample' AS "KEY", 'epoch' AS METRIC,
+       DOUBLE(BIGINT(DAYS(CURRENT TIMESTAMP - CURRENT TIMEZONE) - DAYS('1970-01-01')) * 86400
+              + MIDNIGHT_SECONDS(CURRENT TIMESTAMP - CURRENT TIMEZONE)) AS "VALUE"
+FROM SYSIBM.SYSDUMMY1
+UNION ALL
 SELECT 'snapshot|' || RTRIM(CURRENT SERVER), X.METRIC, X.VAL
 FROM SYSIBMADM.SNAPDB S,
      LATERAL (VALUES ('commits', DOUBLE(S.COMMIT_SQL_STMTS)), ('selects', DOUBLE(S.SELECT_SQL_STMTS)),
