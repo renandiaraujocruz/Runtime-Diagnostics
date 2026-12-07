@@ -45,9 +45,12 @@ fi
 # header through curl --config on stdin: the token stays off the process list
 auth() { if [ -n "${token:-}" ]; then printf 'header = "Authorization: Bearer %s"\n' "$token"; fi; }
 
+# "|| rc=$?": with set -e a failed curl inside $(...) would end the script with no message (exit 22)
+rc=0
 response=$(auth | curl --config - "${curl_opts[@]}" "$url" --data-urlencode "query=$expr" --data-urlencode "start=$start" \
-    --data-urlencode "end=$end" --data-urlencode "step=$step")
-[ "$(jq -r .status <<<"$response")" = success ] || { jq -r '.error // .' <<<"$response" >&2; exit 2; }
+    --data-urlencode "end=$end" --data-urlencode "step=$step") || rc=$?
+[ "$rc" = 0 ] && [ "$(jq -r .status <<<"$response" 2>/dev/null)" = success ] || {
+    echo "ERROR ($name, curl exit $rc): $(jq -r '.error // .' <<<"$response" 2>/dev/null || printf '%s' "$response")" >&2; exit 2; }
 
 [ "${NO_HEADER:-0}" = 1 ] || echo "time,series,value"
 jq -r --arg n "$name" '
