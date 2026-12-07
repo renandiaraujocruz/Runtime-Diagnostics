@@ -3,17 +3,20 @@
 #
 #  - links the skill into ~/.agents/skills (GitHub Copilot and open standard) and ~/.claude/skills (Claude
 #    Code). Copilot also reads ~/.copilot/skills, so the skill is never linked there (it would show up twice);
-#  - checks jq, curl, node/npx (SQL Server MCP), jbang/Java (DB2 MCP), pwsh (statistics) and Python 3;
-#  - installs mcp-grafana at a pinned version, verifying the published SHA-256, and registers it as MCP "grafana";
-#  - does not register databases: use ./connection.sh add ... for each one (as many as you need).
+#  - checks jq, curl, jbang/Java (database MCP), the credential store, pwsh (statistics) and Python 3;
+#  - builds the read-only database MCP (scripts/mcp/DbMcp.java) once, so the first client start is fast;
+#  - installs mcp-grafana at a pinned version, verifying the published SHA-256, and registers it as MCP "grafana"
+#    through scripts/mcp/launch.sh, which reads the token from the credential store;
+#  - does not register databases: use ./connection.sh add ... for each server.
 #
 # Variables (all optional):
 #   GRAFANA_URL                    Grafana URL (without it the Grafana MCP is not registered)
-#   GRAFANA_SERVICE_ACCOUNT_TOKEN  service account token; kept in the user environment, not in the MCP config
+#   GRAFANA_SERVICE_ACCOUNT_TOKEN  service account token: stored in the credential store when given
+#   SET_GRAFANA_TOKEN=1            asks for the token (no echo) and stores it in the credential store
 #   MCP_GRAFANA_VERSION            mcp-grafana version (default 2.3.0)
 #   BIN_DIR                        where binaries go (default ~/.local/bin)
 #   INSTALL_JBANG=1                installs jbang with the official installer when missing
-#   CLIENTS                        claude,vscode,copilot (default: every client found)
+#   CLIENTS                        claude,copilot (default: both)
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/mcp/common.sh
@@ -22,19 +25,23 @@ source "$here/scripts/mcp/common.sh"
 version="${MCP_GRAFANA_VERSION:-2.3.0}"
 bin_dir="${BIN_DIR:-$HOME/.local/bin}"
 warn() { echo "WARNING: $*" >&2; }
-mkdir -p "$bin_dir" "$CONNECTIONS_DIR"
+mkdir -p "$bin_dir" "$CONFIG_DIR"
 
 # 1. Dependencies
 for p in jq curl; do command -v "$p" >/dev/null || { echo "ERROR: $p is required" >&2; exit 1; }; done
-command -v npx >/dev/null || warn "node/npx not found: needed for SQL Server connections (dbhub). Install Node.js 20+."
 if ! command -v jbang >/dev/null; then
     if [ "${INSTALL_JBANG:-0}" = 1 ]; then
         curl -Ls https://sh.jbang.dev | bash -s - app setup
         export PATH="$HOME/.jbang/bin:$PATH"
     else
-        warn "jbang not found: needed for DB2 connections. Run with INSTALL_JBANG=1 or see https://www.jbang.dev (it downloads Java 17+ when missing)."
+        warn "jbang not found: needed for database connections. Run with INSTALL_JBANG=1 or see https://www.jbang.dev (it downloads Java 17+ when missing)."
     fi
 fi
+[ "$(secret_backend)" != none ] || warn "no credential store (Linux: install libsecret-tools and a Secret Service such as GNOME Keyring); database passwords and the Grafana token are kept there."
+if command -v jbang >/dev/null; then
+    jbang build --quiet "$here/scripts/mcp/DbMcp.java" >/dev/null 2>&1 && echo "database MCP built" || warn "could not build scripts/mcp/DbMcp.java (network or Maven proxy?); it will be built on first use."
+fi
+[ ! -d "$CONFIG_DIR/connections" ] || warn "$CONFIG_DIR/connections holds connections of an older version (passwords in files): add them again with connection.sh add, then delete that folder and the old db-* MCP entries."
 command -v pwsh >/dev/null || warn "pwsh (PowerShell 7) not found: needed only for scripts/correlation.ps1."
 command -v python3 >/dev/null || command -v python >/dev/null || warn "Python 3 not found: needed for scripts/thread_dump_summary.py (alternative: scripts/thread-dump.sh)."
 
@@ -69,9 +76,15 @@ fi
 case ":$PATH:" in *":$bin_dir:"*) ;; *) warn "$bin_dir is not in PATH; add it to your shell profile.";; esac
 
 if [ -n "${GRAFANA_URL:-}" ]; then
-    spec=$(jq -nc --arg c "$(native_path "$exe")" --arg u "$GRAFANA_URL" '{command:$c, args:["--transport","stdio"], env:{GRAFANA_URL:$u}}')
+    if [ "${SET_GRAFANA_TOKEN:-0}" = 1 ] && [ -z "${GRAFANA_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+        read -r -s -p "Grafana service account token: " GRAFANA_SERVICE_ACCOUNT_TOKEN; echo
+    fi
+    if [ -n "${GRAFANA_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+        printf '%s' "$GRAFANA_SERVICE_ACCOUNT_TOKEN" | secret_set grafana grafana && echo "Grafana token stored in the credential store ($SKILL_NAME:grafana); remove it from your shell profile."
+    fi
+    secret_exists grafana || warn "no Grafana token in the credential store: run again with SET_GRAFANA_TOKEN=1."
+    spec=$(launch_spec grafana "$(native_path "$exe")" --transport stdio | jq -c --arg u "$GRAFANA_URL" '. + {env:{GRAFANA_URL:$u}}')
     register_mcp grafana "$spec"
-    [ -n "${GRAFANA_SERVICE_ACCOUNT_TOKEN:-}" ] || warn "set GRAFANA_SERVICE_ACCOUNT_TOKEN in the user environment (shell profile); the Grafana MCP reads the token from it."
 else
     warn "GRAFANA_URL not set: Grafana MCP not registered."
 fi
@@ -104,6 +117,6 @@ fi
 
 echo
 echo "Done. Next steps:"
-echo "  1. Register databases:  $here/connection.sh add --type db2 --name app-prod --host ... --port ... --database ... --user ..."
-echo "  2. Restart Claude Code / VS Code to load the MCPs."
+echo "  1. Register databases:  $here/connection.sh add --type db2 --name app-prod --host ... --port ... --user ... --databases DB1,DB2"
+echo "  2. Check it:  $here/connection.sh test app-prod   and restart Claude Code / VS Code to load the MCPs."
 echo "  3. Ask for the diagnosis as usual (e.g. \"application X has been slow since yesterday\")."

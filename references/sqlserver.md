@@ -42,8 +42,8 @@ in the `check-access` and `recent-deadlocks` blocks.
   (`text-search`), take the `query_hash` and get to the `query_id`.
 - **Time**: Query Store and Extended Events are in UTC; the blocks already convert to local time. Through Grafana,
   date columns arrive as epoch and `sql-grafana.sh` returns them without a time zone.
-- **MCP in read-only mode** (dbhub `readonly`) only accepts `SELECT`/`WITH`: no `DECLARE`, `USE`, `WAITFOR`; that is
-  why the blocks use literals. To wait an interval between two samples, make two calls.
+- **Read-only MCP** (the skill's `databases`, or dbhub `readonly`) only accepts one `SELECT`/`WITH`: no `DECLARE`,
+  `USE`, `WAITFOR`; that is why the blocks use literals. Another database: the `database` argument or three-part names. To wait an interval between two samples, make two calls.
 - **High `ASYNC_NETWORK_IO`** is not a slow network: it is the application taking long to read the result (busy
   process, large result read row by row).
 - **Standard edition**: index creation is offline (blocks writes on the table) — do it at a quiet time.

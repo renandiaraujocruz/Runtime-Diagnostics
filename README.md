@@ -21,8 +21,8 @@ language.
 
 ## Installation
 
-Prerequisites: Git (on Windows, Git Bash), jq, curl. Optional, depending on use: Node.js 20+ (SQL Server MCP), jbang
-(DB2 MCP; downloads Java by itself), PowerShell 7 (statistical analysis), Python 3 (thread dump summary) and Eclipse
+Prerequisites: Git (on Windows, Git Bash), jq, curl. Optional, depending on use: jbang (database MCP;
+downloads Java by itself), PowerShell 7 (statistical analysis), Python 3 (thread dump summary) and Eclipse
 MAT (heap dumps).
 
 ```bash
@@ -37,24 +37,27 @@ git clone https://github.com/renandiaraujocruz/Runtime-Diagnostics.git "$env:USE
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.agents\skills\runtime-diagnostics\install.ps1" -GrafanaUrl https://grafana.example
 ```
 
-Set the Grafana token as the user variable `GRAFANA_SERVICE_ACCOUNT_TOKEN` (a service account with the Viewer role is
-enough to query). Without `GRAFANA_URL` the Grafana MCP is not registered; the rest
+Add `-SetGrafanaToken` (Windows) or `SET_GRAFANA_TOKEN=1` to store the Grafana token in the system credential store (a
+service account with the Viewer role is enough to query); a token found in `GRAFANA_SERVICE_ACCOUNT_TOKEN` is moved
+there. Without `GRAFANA_URL` the Grafana MCP is not registered; the rest
 of the skill still works.
 
 ## Database connections
 
-One connection per database/environment, as many as you need:
+One connection per **server** (or DB2 instance) and login; it reaches every database and schema the login can open.
+All connections are served by one read-only MCP server, `databases`:
 
 ```bash
-./connection.sh add --type db2 --name app-prod --host db2.example --port 50001 --database DB1 --user MONITOR
-./connection.sh add --type sqlserver --name app-staging --host localhost --port 1433 --database DB2 --user monitor
+./connection.sh add --type sqlserver --name sales --host sql.example --port 1433 --user monitor
+./connection.sh add --type db2 --name core --host db2.example --port 50000 --user MONITOR --databases DB1,DB2
 ./connection.sh list
+./connection.sh test core
 ```
 
-The password is asked for in the terminal and stored only in the connection file
-(`~/.config/runtime-diagnostics/connections`), readable by the user only. Each connection becomes the MCP server
-`db-<name>` in Claude Code, VS Code and Copilot CLI (prefix configurable with `RUNTIME_DIAGNOSTICS_MCP_PREFIX`). Use a
-monitoring user: the templates for the DBA are in `scripts/sql/<database>/`.
+The password is asked for in the terminal and stored only in the system credential store (Windows Credential
+Manager, macOS Keychain, Linux Secret Service); the MCP configuration and `~/.config/runtime-diagnostics/connections.json`
+never hold it. DB2 connects per database, so list the instance's databases in `--databases`. Use a monitoring login:
+the templates for the DBA are in `scripts/sql/<database>/`. Details and limits in `references/tools.md`.
 
 ## Layout
 
@@ -68,7 +71,7 @@ monitoring user: the templates for the DBA are in `scripts/sql/<database>/`.
 | `scripts/thread_dump_summary.py`, `scripts/thread-dump.sh` | HotSpot and javacore thread dump summary (Python; awk fallback) |
 | `scripts/heap_dump_report.{sh,ps1}` | headless Eclipse MAT on `.hprof`, or growth between histograms |
 | `scripts/*.sh`, `scripts/correlation.ps1` | analysis on the common CSV formats (`time,series,value` and `key,metric,value`) |
-| `install.*`, `connection.*` | installation and connection registration |
+| `install.*`, `connection.*`, `scripts/mcp/` | installation, connection registration, the read-only database MCP and the launchers that read the credential store |
 
 ## Adding a runtime
 

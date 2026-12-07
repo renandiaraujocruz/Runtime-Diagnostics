@@ -40,15 +40,15 @@ started the conversation in. Script output in English is translated when shown.
 - **Read-only by default.** Read queries (`SELECT`, catalog, monitoring views), bounded windows and results with a
   limit. **Exception: `EXPLAIN`** is allowed, including on databases that write the plan to explain tables (DB2) —
   tell the user when that happens; never run the analyzed statement if it writes. Write tools an MCP exposes
-  (`write_query`, `create_table`, …) are not used to investigate.
+  (`write_query`, `create_table`, …) are not used to investigate. The skill's own `databases` MCP has none.
 - **Collection** (thread dump, javacore, heap dump, histogram, enabling a log): if you have access, **ask and run it**
   with the user's authorization; without access, hand over the exact command and when to run it. A heap dump pauses
   the process and contains sensitive data: say so first.
 - **Changes to the environment** (index, parameter, restart, new panel, fix script, issue): produce the script or
   text with a **rollback** and an explanation of gain and cost. Run it only with access **and** the user's explicit
   authorization for that action; otherwise, hand it to the responsible team.
-- **Credentials never show**: do not print them, write them to a versioned file or paste them into an issue. Use the
-  tools' environment variables and configuration files.
+- **Credentials never show**: do not print them, write them to a file or paste them into an issue. They live in the
+  system credential store (`references/tools.md`); never ask the user to paste a password into the chat.
 - **Personal data** in dumps, logs and query texts: quote only what is needed, masked.
 - **Evidence or label**: every claim cites its evidence (query + window, dump excerpt, `file:line`) or is marked
   `[inference]` with the reasoning. **State the size of the evidence**: 15 minutes after a restart is not a stable
@@ -61,7 +61,9 @@ started the conversation in. Script output in English is translated when shown.
 Discover before asking (details in `references/discovery.md`):
 
 1. **Session MCPs** (your tool list): metrics (Grafana, Prometheus…), databases, logs, traces, issue tracker. Classify
-   them by capability, not by name. For each database, identify the product with a version query.
+   them by capability, not by name. For each database, identify the product with a version query. A database MCP
+   may serve several servers, databases and schemas (the skill's `databases`: `list_connections`,
+   `list_databases`, `list_schemas`).
 2. **Local tools** on the PATH: the runtime's diagnostic tools (JVM: `jcmd`, `jstack`, `jmap`, Eclipse MAT
    `ParseHeapDump`), `python3`, `pwsh`, `jq`, `curl`, database clients.
 3. **Other skills and extensions/canvases** installed in the AI clients (for example `~/.copilot/extensions/*`,

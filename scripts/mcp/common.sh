@@ -1,23 +1,72 @@
 #!/usr/bin/env bash
-# Shared by install.sh and connection.sh: paths and MCP server registration in Claude Code,
-# VS Code (GitHub Copilot) and Copilot CLI. Load with: source scripts/mcp/common.sh
+# Shared by install.sh, connection.sh and launch.sh: paths, secrets in the system credential store and MCP
+# server registration in Claude Code and GitHub Copilot (VS Code and Copilot CLI).
+# Load with: source scripts/mcp/common.sh
 
 export LC_ALL=C.UTF-8
 SKILL_NAME=runtime-diagnostics
+MCP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CONFIG_DIR="${RUNTIME_DIAGNOSTICS_CONFIG:-$HOME/.config/runtime-diagnostics}"
-CONNECTIONS_DIR="$CONFIG_DIR/connections"
-MCP_PREFIX="${RUNTIME_DIAGNOSTICS_MCP_PREFIX:-db-}"
+CONNECTIONS_FILE="$CONFIG_DIR/connections.json"   # no secrets: those live in the credential store
+DB_MCP_NAME="${RUNTIME_DIAGNOSTICS_MCP_NAME:-databases}"
 
 on_windows() { [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* || "$(uname -s)" == CYGWIN* ]]; }
 native_path() { if on_windows; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
-file_uri() { local p; p=$(if on_windows; then cygpath -m "$1"; else printf '%s' "$1"; fi); [[ "$p" == /* ]] && printf 'file://%s' "$p" || printf 'file:///%s' "$p"; }
 
-vscode_file() {
+# ---------- secrets: Windows Credential Manager, macOS Keychain, Linux Secret Service ----------
+# Names: db:<connection>, grafana. The secret travels through stdin/stdout, never on a command line.
+secret_backend() {
+    if on_windows; then echo windows
+    elif [ "$(uname -s)" = Darwin ]; then echo keychain
+    elif command -v secret-tool >/dev/null 2>&1; then echo secret-service
+    else echo none; fi
+}
+_ps_secrets() { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$MCP_DIR/secrets.ps1")" "$@"; }
+_no_store() { echo "ERROR: no credential store: install libsecret-tools (secret-tool) and a Secret Service (GNOME Keyring, KeePassXC)" >&2; return 1; }
+secret_set() { # name [user] < secret
+    local name="$1" user="${2:-}" value
+    IFS= read -r -d '' value || true; value="${value%$'\n'}"
+    [ -n "$value" ] || { echo "ERROR: empty secret for $name" >&2; return 1; }
+    case "$(secret_backend)" in
+        windows) printf '%s' "$value" | _ps_secrets set "$name" "$user" ;;
+        keychain) # security -i reads the command from stdin: the secret stays off the process list
+            local q="${value//\\/\\\\}"; q="${q//\"/\\\"}"
+            printf 'add-generic-password -U -s "%s" -a "%s" -l "%s" -w "%s"\n' "$SKILL_NAME:$name" "${user:-$name}" "$SKILL_NAME:$name" "$q" | security -i >/dev/null ;;
+        secret-service) printf '%s' "$value" | secret-tool store --label="$SKILL_NAME:$name" service "$SKILL_NAME" account "$name" ;;
+        *) _no_store ;;
+    esac
+}
+secret_get() { # name -> stdout (status 1 when missing)
+    case "$(secret_backend)" in
+        windows) _ps_secrets get "$1" 2>/dev/null ;;
+        keychain) security find-generic-password -s "$SKILL_NAME:$1" -w 2>/dev/null ;;
+        secret-service) secret-tool lookup service "$SKILL_NAME" account "$1" 2>/dev/null ;;
+        *) return 1 ;;
+    esac
+}
+secret_remove() {
+    case "$(secret_backend)" in
+        windows) _ps_secrets remove "$1" ;;
+        keychain) security delete-generic-password -s "$SKILL_NAME:$1" >/dev/null 2>&1 || true ;;
+        secret-service) secret-tool clear service "$SKILL_NAME" account "$1" 2>/dev/null || true ;;
+    esac
+}
+secret_exists() { secret_get "$1" >/dev/null; }
+
+# Grafana token for the scripts: environment first, then the credential store
+grafana_token() { if [ -n "${GRAFANA_SERVICE_ACCOUNT_TOKEN:-}" ]; then printf '%s' "$GRAFANA_SERVICE_ACCOUNT_TOKEN"; else secret_get grafana; fi; }
+
+# ---------- MCP registration ----------
+# GitHub Copilot (VS Code and Copilot CLI) reads user-level servers from $COPILOT_HOME/mcp-config.json
+# (default ~/.copilot/mcp-config.json). The VS Code profile mcp.json belongs to the old "Local" mode: entries
+# of this skill are removed from it so they do not show up twice.
+copilot_file() { printf '%s/mcp-config.json' "${COPILOT_HOME:-$HOME/.copilot}"; }
+legacy_vscode_file() {
     if on_windows; then printf '%s/Code/User/mcp.json' "$(cygpath -u "$APPDATA")"
     elif [ "$(uname -s)" = Darwin ]; then printf '%s/Library/Application Support/Code/User/mcp.json' "$HOME"
     else printf '%s/.config/Code/User/mcp.json' "$HOME"; fi
 }
-copilot_cli_file() { printf '%s/.copilot/mcp-config.json' "$HOME"; }
+claude_settings_file() { printf '%s/.claude/settings.json' "$HOME"; }
 
 # Atomic JSON edit (creates the file if missing)
 edit_json() { # file jq-filter [jq args...]
@@ -27,55 +76,41 @@ edit_json() { # file jq-filter [jq args...]
     jq "$@" "$filter" "$file" > "$tmp" && mv "$tmp" "$file"
 }
 
-claude_settings_file() { printf '%s/.claude/settings.json' "$HOME"; }
+# MCP command that goes through launch.sh/launch.ps1, which reads the secrets from the store
+launch_spec() { # kind [args...] -> JSON {command,args}
+    local list
+    list=$(printf '%s\n' "$@" | jq -R . | jq -sc .)
+    if on_windows; then
+        local shell=powershell.exe; command -v pwsh.exe >/dev/null 2>&1 && shell=pwsh.exe
+        jq -nc --arg s "$shell" --arg f "$(cygpath -w "$MCP_DIR/launch.ps1")" --argjson a "$list" \
+            '{command:$s, args:(["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",$f] + $a)}'
+    else jq -nc --arg f "$MCP_DIR/launch.sh" --argjson a "$list" '{command:"bash", args:([$f] + $a)}'; fi
+}
 
-# register_mcp <name> <stdio-json> [allowed] [blocked]
-#   json: {"command":..., "args":[...], "env":{...}}
-#   allowed: tools enabled in Copilot CLI, comma separated (default: all)
-#   blocked: tools denied in Claude Code (permissions.deny), e.g. write_query,create_table
-# Registers in every client found. CLIENTS (claude,vscode,copilot) restricts.
+# register_mcp <name> <stdio-json>   json: {"command":..., "args":[...], "env":{...}}
+# CLIENTS (claude,copilot) restricts.
 register_mcp() {
-    local name="$1" spec="$2" allowed="${3:-*}" blocked="${4:-}" clients="${CLIENTS:-claude,vscode,copilot}" done_in=()
+    local name="$1" spec="$2" clients="${CLIENTS:-claude,copilot}" done_in=()
     jq -e '.command | type == "string"' <<<"$spec" >/dev/null 2>&1 || { echo "ERROR: invalid MCP definition for $name: $spec" >&2; return 1; }
-    local deny; deny=$(jq -nc --arg n "$name" --arg b "$blocked" '$b | split(",") | map(select(. != "") | "mcp__" + $n + "__" + .)')
     if [[ ",$clients," == *,claude,* ]] && command -v claude >/dev/null 2>&1; then
         claude mcp remove --scope user "$name" >/dev/null 2>&1 || true
-        if claude mcp add-json --scope user "$name" "$(jq -c '{type:"stdio"} + .' <<<"$spec")" >/dev/null; then
-            done_in+=("Claude Code")
-            [ "$deny" = "[]" ] || edit_json "$(claude_settings_file)" '.permissions.deny = (((.permissions.deny // []) + $r) | unique)' --argjson r "$deny"
-        fi
+        claude mcp add-json --scope user "$name" "$(jq -c '{type:"stdio"} + .' <<<"$spec")" >/dev/null && done_in+=("Claude Code")
     fi
-    if [[ ",$clients," == *,vscode,* ]] && [ -d "$(dirname "$(vscode_file)")" ]; then
-        edit_json "$(vscode_file)" '.servers[$n] = ({type:"stdio"} + $s)' --arg n "$name" --argjson s "$spec" && done_in+=("VS Code/Copilot")
-        [ -z "$blocked" ] || echo "WARNING: in VS Code, untick $blocked of server $name under 'Configure tools' in the chat (mcp.json does not filter tools)." >&2
+    if [[ ",$clients," == *,copilot,* || ",$clients," == *,vscode,* ]]; then
+        edit_json "$(copilot_file)" '.mcpServers[$n] = ({type:"stdio", tools:["*"]} + $s)' --arg n "$name" --argjson s "$spec" \
+            && done_in+=("GitHub Copilot (VS Code and CLI, $(copilot_file))")
+        [ -s "$(legacy_vscode_file)" ] && edit_json "$(legacy_vscode_file)" 'del(.servers[$n])' --arg n "$name" || true
     fi
-    if [[ ",$clients," == *,copilot,* ]] && [ -d "$HOME/.copilot" ]; then
-        edit_json "$(copilot_cli_file)" '.mcpServers[$n] = ({type:"local", tools:($p | split(","))} + $s)' --arg n "$name" --arg p "$allowed" --argjson s "$spec" && done_in+=("Copilot CLI")
-    fi
-    if [ ${#done_in[@]} -eq 0 ]; then echo "WARNING: no client (Claude Code, VS Code, Copilot CLI) found to register $name" >&2
+    if [ ${#done_in[@]} -eq 0 ]; then echo "WARNING: no client found to register $name" >&2
     else echo "MCP $name registered in: ${done_in[*]}"; fi
 }
 
 unregister_mcp() {
     local name="$1"
     command -v claude >/dev/null 2>&1 && claude mcp remove --scope user "$name" >/dev/null 2>&1 || true
+    # deny rules left by older versions of the skill
     [ -s "$(claude_settings_file)" ] && edit_json "$(claude_settings_file)" \
         'if .permissions.deny then .permissions.deny |= map(select(startswith("mcp__" + $n + "__") | not)) else . end' --arg n "$name" || true
-    [ -s "$(vscode_file)" ] && edit_json "$(vscode_file)" 'del(.servers[$n])' --arg n "$name" || true
-    [ -s "$(copilot_cli_file)" ] && edit_json "$(copilot_cli_file)" 'del(.mcpServers[$n])' --arg n "$name" || true
-}
-
-# Command to run a .cmd/.exe from PATH: on Windows MCP clients do not go through a shell.
-# Arguments go through jq's input (one per line): with --args, values such as "-y" would be read
-# as jq's own options.
-command_spec() { # prog args... -> JSON {command,args}
-    local list
-    list=$(printf '%s\n' "$@" | jq -R . | jq -sc .)
-    if on_windows; then jq -nc --argjson a "$list" '{command:"cmd", args:(["/c"] + $a)}'
-    else jq -nc --argjson a "$list" '{command:$a[0], args:$a[1:]}'; fi
-}
-
-restrict_file() { # makes the file readable by the current user only
-    chmod 600 "$1" 2>/dev/null || true
-    if on_windows; then icacls "$(cygpath -w "$1")" /inheritance:r /grant:r "$USERNAME:(R,W)" >/dev/null 2>&1 || true; fi
+    [ -s "$(copilot_file)" ] && edit_json "$(copilot_file)" 'del(.mcpServers[$n])' --arg n "$name" || true
+    [ -s "$(legacy_vscode_file)" ] && edit_json "$(legacy_vscode_file)" 'del(.servers[$n])' --arg n "$name" || true
 }

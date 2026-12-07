@@ -10,6 +10,8 @@
 # Variables: the same as prometheus-csv.sh (PROMETHEUS_URL or GRAFANA_URL + token + PROMETHEUS_UID) and
 #            C, the label selector applied where the expression uses $C (e.g. C='application="my-app"').
 set -euo pipefail
+# shellcheck source=scripts/mcp/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp/common.sh"   # grafana_token: environment or credential store
 export LC_ALL=C.UTF-8
 
 conf="${1:?metrics.conf}"; min="${2:?minutes}"; before_txt="${3:-}"
@@ -22,11 +24,13 @@ if [ -n "${PROMETHEUS_URL:-}" ]; then
     url="${PROMETHEUS_URL%/}/api/v1/query"
 else
     url="${GRAFANA_URL:?set PROMETHEUS_URL or GRAFANA_URL}/api/datasources/proxy/uid/${PROMETHEUS_UID:?set PROMETHEUS_UID}/api/v1/query"
-    curl_opts+=(-H "Authorization: Bearer ${GRAFANA_SERVICE_ACCOUNT_TOKEN:?set GRAFANA_SERVICE_ACCOUNT_TOKEN}")
+    token=$(grafana_token) || { echo "ERROR: no Grafana token (GRAFANA_SERVICE_ACCOUNT_TOKEN or install with SET_GRAFANA_TOKEN=1)" >&2; exit 1; }
 fi
+# header through curl --config on stdin: the token stays off the process list
+auth() { if [ -n "${token:-}" ]; then printf 'header = "Authorization: Bearer %s"\n' "$token"; fi; }
 
 query() { # expr instant
-    curl "${curl_opts[@]}" "$url" --data-urlencode "query=$1" --data-urlencode "time=$2" \
+    auth | curl --config - "${curl_opts[@]}" "$url" --data-urlencode "query=$1" --data-urlencode "time=$2" \
     | jq -r '[.data.result[] | "\((.metric | to_entries | map(.value) | join("|")) // "" | if . == "" then "total" else . end)=\(.value[1] | tonumber | . * 100 | round / 100)"] | join("  ")'
 }
 

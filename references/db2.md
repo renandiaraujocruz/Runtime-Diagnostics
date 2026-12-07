@@ -41,8 +41,10 @@ Generate the scripts for the DBA with `scripts/fill-template.sh` on:
 
 ## Pitfalls
 
-- **`STMT_TEXT` is a CLOB**: through JDBC it arrives as an object (`com.ibm.db2.jcc.am.co@...`). Convert it:
-  `VARCHAR(SUBSTR(STMT_TEXT, 1, 200), 200)`.
+- **`STMT_TEXT` is a CLOB**: the skill's `databases` MCP returns it as text (up to 32,000 characters); other JDBC MCPs
+  return an object (`com.ibm.db2.jcc.am.co@...`). To keep results small, cut it: `VARCHAR(SUBSTR(STMT_TEXT, 1, 200), 200)`.
+- **One connection per database**: a DB2 connection opens one database; the schemas inside it are all reachable.
+  Several databases of the same instance are one `databases` connection with each database listed.
 - **Units**: times in milliseconds, except `TOTAL_CPU_TIME` (microseconds).
 - **`MON_GET_UNIT_OF_WORK` shows thousands of open UOWs** in `UOWWAIT`: pooled connections that only read. For
   transactions holding exclusive locks, filter `UOW_LOG_SPACE_USED > 0`.

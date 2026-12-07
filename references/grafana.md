@@ -14,8 +14,8 @@
 - Always explicit `from/to` and a consistent step; note expression + window in the report.
 - Discover metric names from the datasource listing before assuming (`lenses/app-metrics-red-use.md`).
 - Series for analysis outside Grafana: `scripts/prometheus-csv.sh <name> '<expr>' [start] [end] [step_s]`, straight
-  from Prometheus (`PROMETHEUS_URL`) or through Grafana's proxy (`GRAFANA_URL` + `GRAFANA_SERVICE_ACCOUNT_TOKEN` +
-  `PROMETHEUS_UID`).
+  from Prometheus (`PROMETHEUS_URL`) or through Grafana's proxy (`GRAFANA_URL` + `PROMETHEUS_UID`; the token comes from the credential store, or
+  `GRAFANA_SERVICE_ACCOUNT_TOKEN` when set).
 - SQL through a Grafana datasource when there is no database MCP: `scripts/sql-grafana.sh <uid> file.sql [block]`.
   Date columns arrive as epoch and come out without a time zone: convert them.
 

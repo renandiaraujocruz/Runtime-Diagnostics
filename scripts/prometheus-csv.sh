@@ -7,9 +7,11 @@
 #   step_s: default 60
 # Source (one of the two):
 #   PROMETHEUS_URL=https://prometheus.example                      (direct API)
-#   GRAFANA_URL + GRAFANA_SERVICE_ACCOUNT_TOKEN + PROMETHEUS_UID    (Grafana proxy)
+#   GRAFANA_URL + token (GRAFANA_SERVICE_ACCOUNT_TOKEN or the credential store) + PROMETHEUS_UID (Grafana proxy)
 # The time,series,value header is printed by default; NO_HEADER=1 to append to an existing file.
 set -euo pipefail
+# shellcheck source=scripts/mcp/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp/common.sh"   # grafana_token: environment or credential store
 export LC_ALL=C.UTF-8
 
 name="${1:?name}"; expr="${2:?expression}"; from="${3:-now-6h}"; to="${4:-now}"; step="${5:-60}"
@@ -35,10 +37,12 @@ if [ -n "${PROMETHEUS_URL:-}" ]; then
 else
     : "${GRAFANA_URL:?set PROMETHEUS_URL or GRAFANA_URL}"; : "${PROMETHEUS_UID:?set PROMETHEUS_UID}"
     url="${GRAFANA_URL%/}/api/datasources/proxy/uid/$PROMETHEUS_UID/api/v1/query_range"
-    curl_opts+=(-H "Authorization: Bearer ${GRAFANA_SERVICE_ACCOUNT_TOKEN:?set GRAFANA_SERVICE_ACCOUNT_TOKEN}")
+    token=$(grafana_token) || { echo "ERROR: no Grafana token (GRAFANA_SERVICE_ACCOUNT_TOKEN or install with SET_GRAFANA_TOKEN=1)" >&2; exit 1; }
 fi
+# header through curl --config on stdin: the token stays off the process list
+auth() { if [ -n "${token:-}" ]; then printf 'header = "Authorization: Bearer %s"\n' "$token"; fi; }
 
-response=$(curl "${curl_opts[@]}" "$url" --data-urlencode "query=$expr" --data-urlencode "start=$start" \
+response=$(auth | curl --config - "${curl_opts[@]}" "$url" --data-urlencode "query=$expr" --data-urlencode "start=$start" \
     --data-urlencode "end=$end" --data-urlencode "step=$step")
 [ "$(jq -r .status <<<"$response")" = success ] || { jq -r '.error // .' <<<"$response" >&2; exit 2; }
 

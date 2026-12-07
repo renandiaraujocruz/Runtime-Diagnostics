@@ -7,14 +7,19 @@
 #   sql-grafana.sh <uid> - <<< "SELECT 1 AS x"              # SQL from standard input
 #   sql-grafana.sh <uid> queries.sql --list                 # lists the blocks of the file
 #
-# Variables: GRAFANA_URL (e.g. https://grafana.example) and GRAFANA_SERVICE_ACCOUNT_TOKEN.
+# Variables: GRAFANA_URL (e.g. https://grafana.example) ; token from GRAFANA_SERVICE_ACCOUNT_TOKEN or the credential store.
 # Output has a header; database errors go to stderr with exit code 2.
 set -euo pipefail
+# shellcheck source=scripts/mcp/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp/common.sh"   # grafana_token: environment or credential store
 export LC_ALL=C.UTF-8
 
 uid="${1:?datasource uid}"; file="${2:?.sql file or -}"; block="${3:-}"
-: "${GRAFANA_URL:?set GRAFANA_URL}"; : "${GRAFANA_SERVICE_ACCOUNT_TOKEN:?set GRAFANA_SERVICE_ACCOUNT_TOKEN}"
-curl_opts=(-s --fail-with-body -H "Authorization: Bearer $GRAFANA_SERVICE_ACCOUNT_TOKEN" -H "Content-Type: application/json")
+: "${GRAFANA_URL:?set GRAFANA_URL}"
+token=$(grafana_token) || { echo "ERROR: no Grafana token (GRAFANA_SERVICE_ACCOUNT_TOKEN or install with SET_GRAFANA_TOKEN=1)" >&2; exit 1; }
+# header through curl --config on stdin: the token stays off the process list
+auth() { printf 'header = "Authorization: Bearer %s"\n' "$token"; }
+curl_opts=(-s --fail-with-body -H "Content-Type: application/json")
 # On Windows (schannel) the revocation check fails behind corporate proxies
 [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]] && curl_opts+=(--ssl-no-revoke)
 
@@ -32,7 +37,7 @@ sql=$(sed -e 's/--.*$//' <<<"$sql" | sed -e ':a;N;$!ba;s/;[[:space:]]*$//')
 
 body=$(jq -n --arg s "$sql" --arg uid "$uid" \
     '{from:"now-1h",to:"now",queries:[{refId:"A",datasource:{uid:$uid},format:"table",rawQuery:true,rawSql:$s}]}')
-response=$(curl "${curl_opts[@]}" -X POST --data "$body" "${GRAFANA_URL%/}/api/ds/query") || {
+response=$(auth | curl --config - "${curl_opts[@]}" -X POST --data "$body" "${GRAFANA_URL%/}/api/ds/query") || {
     jq -r '.results.A.error // .message // .' <<<"$response" >&2 2>/dev/null || echo "$response" >&2; exit 2; }
 
 error=$(jq -r '.results.A.error // empty' <<<"$response")

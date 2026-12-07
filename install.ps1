@@ -6,16 +6,23 @@
     - Links the skill into %USERPROFILE%\.agents\skills (GitHub Copilot and open standard) and
       %USERPROFILE%\.claude\skills (Claude Code) with junctions (no admin needed). Copilot also reads
       %USERPROFILE%\.copilot\skills, so the skill is never linked there (it would show up twice).
-    - Checks jq, Git Bash (the analysis scripts are bash), node/npx (SQL Server MCP), jbang (DB2 MCP),
-      PowerShell 7 (scripts\correlation.ps1) and Python 3 (scripts\thread_dump_summary.py).
+    - Checks jq, Git Bash (the analysis scripts are bash), jbang (database MCP), PowerShell 7
+      (scripts\correlation.ps1) and Python 3 (scripts\thread_dump_summary.py).
+    - Builds the read-only database MCP (scripts\mcp\DbMcp.java) once, so the first client start is fast.
     - Installs mcp-grafana at a pinned version, verifying the SHA-256 published with the release, and registers
-      it as MCP "grafana" in Claude Code, VS Code (GitHub Copilot) and Copilot CLI.
-    - Does not register databases: use .\connection.ps1 add ... for each one (as many as you need).
+      it as MCP "grafana" in Claude Code and GitHub Copilot (VS Code and CLI, ~\.copilot\mcp-config.json)
+      through scripts\mcp\launch.ps1, which reads the token from the Windows Credential Manager.
+    - Does not register databases: use .\connection.ps1 add ... for each server.
     Compatible with Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER GrafanaUrl
     Grafana URL (default: GRAFANA_URL). Without it the Grafana MCP is not registered.
-    The token lives in the user variable GRAFANA_SERVICE_ACCOUNT_TOKEN, never in the MCP configuration.
+    The token lives in the Windows Credential Manager (runtime-diagnostics:grafana), never in the MCP
+    configuration or an environment variable.
+
+.PARAMETER SetGrafanaToken
+    Asks for the Grafana token (no echo) and stores it in the Credential Manager. Without it, a token found in
+    the user variable GRAFANA_SERVICE_ACCOUNT_TOKEN is moved there.
 
 .PARAMETER McpGrafanaVersion
     mcp-grafana version (default: MCP_GRAFANA_VERSION or 2.3.0).
@@ -31,6 +38,7 @@ param(
     [string]$GrafanaUrl = $env:GRAFANA_URL,
     [string]$McpGrafanaVersion = $(if ($env:MCP_GRAFANA_VERSION) { $env:MCP_GRAFANA_VERSION } else { '2.3.0' }),
     [switch]$InstallJbang,
+    [switch]$SetGrafanaToken,
     # Do not add the binaries folder to the user PATH (installs into temporary folders, tests)
     [switch]$KeepPath
 )
@@ -40,16 +48,24 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'scripts\mcp\common.ps1')
 $skill = $PSScriptRoot
 $binDir = if ($env:BIN_DIR) { $env:BIN_DIR } else { Join-Path $env:USERPROFILE '.local\bin' }
-New-Item -ItemType Directory -Force $binDir, $ConnectionsDir | Out-Null
+New-Item -ItemType Directory -Force $binDir, $ConfigDir | Out-Null
 
 # 1. Dependencies
 if (-not (Get-Command jq -ErrorAction SilentlyContinue)) { Write-Warning 'jq not found: the analysis scripts need it (winget install jqlang.jq).' }
-if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { Write-Warning 'node/npx not found: needed for SQL Server connections (dbhub). Install Node.js 20+.' }
 if (-not (Get-Command jbang -ErrorAction SilentlyContinue)) {
     if ($InstallJbang) {
         Invoke-Expression "& { $(Invoke-RestMethod https://ps.jbang.dev) } app setup"
         $env:Path = "$env:USERPROFILE\.jbang\bin;$env:Path"
-    } else { Write-Warning 'jbang not found: needed for DB2 connections. Run with -InstallJbang (it downloads Java 17+ when missing).' }
+    } else { Write-Warning 'jbang not found: needed for database connections. Run with -InstallJbang (it downloads Java 17+ when missing).' }
+}
+if ($jb = Get-Command jbang.cmd, jbang -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1) {
+    $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & $jb.Source build --quiet (Join-Path $skill 'scripts\mcp\DbMcp.java') 2>&1 | Out-Null
+    $ErrorActionPreference = $previous
+    if ($LASTEXITCODE -eq 0) { Write-Host 'database MCP built' } else { Write-Warning 'could not build scripts\mcp\DbMcp.java (network or Maven proxy?); it will be built on first use.' }
+}
+if (Test-Path (Join-Path $ConfigDir 'connections')) {
+    Write-Warning "$ConfigDir\connections holds connections of an older version (passwords in files): add them again with connection.ps1 add, then delete that folder and the old db-* MCP entries."
 }
 if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) { Write-Warning 'PowerShell 7 (pwsh) not found: needed for scripts\correlation.ps1 (winget install Microsoft.PowerShell).' }
 $gitBash = @(
@@ -99,10 +115,23 @@ if (-not $KeepPath -and $parts -notcontains $binDir) {
 }
 
 if ($GrafanaUrl) {
-    Register-Mcp 'grafana' @{ command = $exe; args = @('--transport', 'stdio'); env = [ordered]@{ GRAFANA_URL = $GrafanaUrl } }
-    if (-not ($env:GRAFANA_SERVICE_ACCOUNT_TOKEN -or [Environment]::GetEnvironmentVariable('GRAFANA_SERVICE_ACCOUNT_TOKEN', 'User'))) {
-        Write-Warning 'Set the user variable GRAFANA_SERVICE_ACCOUNT_TOKEN (Settings > Environment variables); the Grafana MCP reads the token from it.'
+    $userToken = [Environment]::GetEnvironmentVariable('GRAFANA_SERVICE_ACCOUNT_TOKEN', 'User')
+    if ($SetGrafanaToken) {
+        $secure = Read-Host -AsSecureString 'Grafana service account token'
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        try { Set-RdSecret 'grafana' ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)) 'grafana' } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+        Write-Host 'Grafana token stored in the Credential Manager (runtime-diagnostics:grafana)'
+    } elseif ($userToken -and -not (Test-RdSecret 'grafana')) {
+        Set-RdSecret 'grafana' $userToken 'grafana'
+        Write-Host 'Grafana token moved from the user variable to the Credential Manager (runtime-diagnostics:grafana)'
     }
+    if ($userToken -and (Get-RdSecret 'grafana') -ceq $userToken) {
+        [Environment]::SetEnvironmentVariable('GRAFANA_SERVICE_ACCOUNT_TOKEN', $null, 'User')
+        Write-Host 'User variable GRAFANA_SERVICE_ACCOUNT_TOKEN removed (the token is in the Credential Manager)'
+    }
+    Remove-Variable userToken -ErrorAction SilentlyContinue
+    if (-not (Test-RdSecret 'grafana')) { Write-Warning 'no Grafana token in the Credential Manager: run again with -SetGrafanaToken.' }
+    Register-Mcp 'grafana' (New-LaunchSpec 'grafana' @($exe, '--transport', 'stdio') ([ordered]@{ GRAFANA_URL = $GrafanaUrl }))
 } else { Write-Warning 'GrafanaUrl not given: Grafana MCP not registered.' }
 
 # 3. Skill in ~\.agents\skills (GitHub Copilot and open standard) and ~\.claude\skills (Claude Code).
@@ -132,12 +161,12 @@ if (Test-Path $stale) {
 }
 
 # 4. Bash scripts with CRLF do not run in Git Bash
-$withCrlf = Get-ChildItem (Join-Path $skill '*.sh'), (Join-Path $skill 'scripts\*.sh'), (Join-Path $skill 'scripts\*.py'), (Join-Path $skill 'scripts\mcp\*.sh') |
+$withCrlf = Get-ChildItem (Join-Path $skill '*.sh'), (Join-Path $skill 'scripts\*.sh'), (Join-Path $skill 'scripts\*.py'), (Join-Path $skill 'scripts\mcp\*.sh'), (Join-Path $skill 'scripts\remote\*.sh') |
     Where-Object { [IO.File]::ReadAllText($_.FullName).Contains("`r`n") }
 if ($withCrlf) { Write-Warning "scripts with CRLF ($($withCrlf.Name -join ', ')); run 'git -C `"$skill`" add --renormalize .' or clone again" }
 
 Write-Host ''
 Write-Host 'Done. Next steps:'
-Write-Host "  1. Register databases:  $skill\connection.ps1 add -Type db2 -Name app-prod -Server ... -Port ... -Database ... -User ..."
-Write-Host '  2. Restart Claude Code / VS Code to load the MCPs.'
+Write-Host "  1. Register databases:  $skill\connection.ps1 add -Type db2 -Name app-prod -Server ... -Port ... -User ... -Databases DB1,DB2"
+Write-Host "  2. Check it:  $skill\connection.ps1 test -Name app-prod   and restart Claude Code / VS Code to load the MCPs."
 Write-Host '  3. Ask for the diagnosis as usual (e.g. "application X has been slow since yesterday").'

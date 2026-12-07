@@ -1,6 +1,6 @@
 # Tools, MCPs and common problems
 
-This skill's installer offers **one** way to get the tools (the Grafana MCP and one MCP per database). The
+This skill's installer offers **one** way to get the tools (the Grafana MCP and a read-only database MCP). The
 investigation does not depend on it: in another environment, use whatever MCPs and tools exist
 (`references/discovery.md`).
 
@@ -9,59 +9,84 @@ investigation does not depend on it: in another environment, use whatever MCPs a
 | Item | What for | Where it lives |
 |---|---|---|
 | Skill | Claude Code and GitHub Copilot | folder in `~/.agents/skills` (read by Copilot) and link in `~/.claude/skills` |
-| Python 3 (optional) | `thread_dump_summary.py` | PATH (or `wsl python3`) |
-| Eclipse MAT (optional) | `heap_dump_report` | `MAT_HOME` or `ParseHeapDump` on the PATH |
-| MCP `grafana` (mcp-grafana) | dashboards, PromQL, SQL through a datasource | `~/.local/bin/mcp-grafana`; `GRAFANA_URL` in the MCP config; token in the user variable `GRAFANA_SERVICE_ACCOUNT_TOKEN` |
-| MCP `db-<name>` (one per connection) | SQL Server through dbhub; DB2 through the JDBC MCP (Quarkus) | credentials in `~/.config/runtime-diagnostics/connections/<name>.toml` or `.properties`, readable by the user only |
+| MCP `grafana` (mcp-grafana) | dashboards, PromQL, SQL through a datasource | `~/.local/bin/mcp-grafana`; `GRAFANA_URL` in the MCP config; token in the system credential store |
+| MCP `databases` (`scripts/mcp/DbMcp.java`) | read-only SQL on every connection: SQL Server, DB2, PostgreSQL | connections in `~/.config/runtime-diagnostics/connections.json`; passwords in the system credential store |
+| jbang + Java 17+ | runs the database MCP (drivers from Maven Central) | PATH (`INSTALL_JBANG=1 install.sh`, `install.ps1 -InstallJbang`) |
 | jq, curl, Git Bash | `.sh` scripts | PATH |
 | PowerShell 7 | `correlation.ps1` | PATH |
+| Python 3 (optional) | `thread_dump_summary.py` | PATH (or `wsl python3`) |
+| Eclipse MAT (optional) | `heap_dump_report` | `MAT_HOME` or `ParseHeapDump` on the PATH |
 
-Clients updated: Claude Code (`claude mcp add-json --scope user`), VS Code/GitHub Copilot (user `mcp.json`, key
-`servers`) and Copilot CLI (`~/.copilot/mcp-config.json`, key `mcpServers`). Restrict with `CLIENTS=claude,vscode`.
+**Clients.** Claude Code (`claude mcp add-json --scope user`) and GitHub Copilot — VS Code and Copilot CLI share
+`~/.copilot/mcp-config.json` (`$COPILOT_HOME`), key `mcpServers`. Entries of this skill are removed from the VS Code
+profile `mcp.json` (old "Local" mode) so they do not show up twice. Restrict with `CLIENTS=claude` or
+`CLIENTS=copilot`.
 
-## Several connections
+**Secrets.** Never in the MCP configuration, a file or an environment variable of the user. They live in the system
+credential store — Windows Credential Manager, macOS Keychain, Linux Secret Service (`secret-tool`) — under
+`runtime-diagnostics:db:<connection>` and `runtime-diagnostics:grafana`. The MCP command is
+`scripts/mcp/launch.{ps1,sh}`, which reads them at start-up and hands them only to the server process. The Grafana
+scripts (`prometheus-csv.sh`, `sql-grafana.sh`, `compare-windows.sh`) read the token the same way, or from
+`GRAFANA_SERVICE_ACCOUNT_TOKEN` when set, and pass it to curl through stdin, off the process list.
 
-Each database (application or environment) is a connection with its own name:
+## Connections
+
+A connection is **a server (or DB2 instance) and a login**, not a database. The single MCP `databases` serves all
+of them; every tool takes `connection` and, optionally, `database`:
+
+| Product | What one connection reaches |
+|---|---|
+| SQL Server | every database the login can open (`list_databases`); another database through the `database` argument or three-part names (`DB.schema.table`) |
+| PostgreSQL | every database the login can connect to (`list_databases`), one by one through `database` |
+| DB2 LUW | the databases listed in `--databases` (DB2 connects per database; the instance cannot list them over SQL) |
+
+Schemas are not configured: `list_schemas`, `list_tables` (every schema unless one is given; tables, views,
+aliases, nicknames) and `describe_table` cover all of them. Qualify names with the schema in queries.
 
 ```
-./connection.sh add --type db2 --name app-prod --host db2.example --port 50001 --database DB1 --user MONITOR
-./connection.sh add --type sqlserver --name other-app-prod --host sql.example --port 1433 --database DB2 --user monitor
+./connection.sh add --type db2 --name core --host db2.example --port 50000 --user MONITOR --databases DB1,DB2
+./connection.sh add --type sqlserver --name sales --host sql.example --port 1433 --user monitor
 ./connection.sh list
-./connection.sh remove app-prod
+./connection.sh test core
+./connection.sh remove core
 ```
 
-On Windows, `.\connection.ps1 add -Type db2 -Name app-prod -Server ... -Port ... -Database ... -User ...`. The tools
-show up as `mcp__db-<name>__execute_sql` (SQL Server) and `mcp__db-<name>__read_query` (DB2). The `db-` prefix comes
-from `RUNTIME_DIAGNOSTICS_MCP_PREFIX`. In the investigation, confirm with the user which connection belongs to the
-system under analysis before concluding anything.
+On Windows, `.\connection.ps1 add -Type db2 -Name core -Server ... -Port ... -User ... -Databases DB1,DB2` (same
+`list`, `test -Name`, `remove -Name`). `--databases` for SQL Server/PostgreSQL only sets the default database.
+Tools: `list_connections`, `list_databases`, `list_schemas`, `list_tables`, `describe_table`, `query`. In the
+investigation, confirm with the user which connection and database belong to the system under analysis before
+concluding anything.
 
-**Writes.** dbhub is configured `readonly`. The DB2 JDBC MCP also offers `write_query` and `create_table`: the
-registration denies them in Claude Code (`permissions.deny` in `~/.claude/settings.json`) and leaves them out of the
-Copilot CLI tool list; in VS Code, untick them in the chat's "Configure tools". Never use those tools in the
-investigation, and always use a monitoring user without write permission — that is the protection that does not
-depend on the client.
+**Read-only, in three layers.** `query` runs one `SELECT`/`WITH`/`VALUES` statement and refuses write keywords
+(`INSERT`, `DELETE`, `INTO`, `EXEC`, `CALL`, `SET`, `USE`, `DECLARE`…); the connection is opened read-only; every
+call is rolled back. There are no write tools. Still use a monitoring login without write permission
+(`scripts/sql/<database>/01-*.sql`): it is the only protection that does not depend on the tool.
+Results are `{columns, rows, truncated}` (default 500 rows, `max_rows` up to `RD_MAX_ROWS`, 5000); CLOBs come back
+as text; a query stops after `RD_QUERY_TIMEOUT` seconds (60). `scripts/rows-to-csv.sh` turns a result into CSV.
 
-**First DB2 use.** The JDBC MCP comes from Maven Central (`io.quarkiverse.mcp.servers:mcp-server-jdbc`, version pinned
-in `MCP_JDBC`); the first run downloads the dependencies and may take a few minutes, which exceeds the client's
-startup timeout. Run it once in a terminal to warm the cache
-(`jbang --java 17+ --deps com.ibm.db2:jcc:11.5.9.0 io.quarkiverse.mcp.servers:mcp-server-jdbc:1.0.0.CR4`, Ctrl+C after
-the banner) or point `MCP_JDBC` to a local `mcp-server-jdbc.jar` before registering. jbang's
-`jdbc@quarkiverse/quarkus-mcp-servers` catalog depends on GitHub and may fail behind a proxy.
+**First use.** The installer builds the server once (`jbang build scripts/mcp/DbMcp.java`): it downloads Jackson and
+the SQL Server, DB2 and PostgreSQL drivers from Maven Central (behind a proxy, configure Maven/jbang for it). After
+that a start takes a few seconds.
 
-Host and port are the ones your machine reaches: a tunnel (`ssh -L`, `kubectl port-forward`, NAT) on `localhost`
-works the same. If the MCP answers "connection refused" on `localhost`, the tunnel is closed.
+**Upgrading from the per-database version** (`db-<name>` servers, passwords in `connections/*.toml|.properties`):
+add each server again with `connection add` (databases of the same server in one connection), check with
+`connection test`, then delete the old folder and the old `db-*` entries (`claude mcp remove --scope user db-<name>`;
+from `~/.copilot/mcp-config.json` and the VS Code profile `mcp.json`).
 
 ## Common problems
 
 - **`CRYPT_E_NO_REVOCATION_CHECK` from curl on Windows**: schannel cannot reach the revocation list behind the proxy;
   the scripts use `--ssl-no-revoke` in Git Bash.
+- **"no password for connection X"**: the credential store has no `runtime-diagnostics:db:X` for this user (another
+  machine, another Windows account, a locked keyring on Linux): run `connection add` again.
+- **Linux without a desktop session**: `secret-tool` needs an unlocked Secret Service (GNOME Keyring, KeePassXC);
+  on a headless server unlock it in the session or use another machine.
 - **i/o timeout on Grafana's SQL datasource**: Grafana runs on another network (e.g. a cluster); the database address
   must be the one Grafana reaches, which may differ from your machine's.
 - **Provisioned datasource (Argo/GitOps) reverts to the old version**: change it in the provisioning repository, not
   through the API (the API returns 403 or gets overwritten).
-- **dbhub in read-only mode refuses `DECLARE`/`USE`**: write queries as a single `SELECT`/`WITH`.
-- **JDBC MCP: "URI is not hierarchical"**: `QUARKUS_CONFIG_LOCATIONS` needs `file:///C:/...` on Windows (three
-  slashes). `connection.sh`/`.ps1` already build it that way.
+- **SQL0551N / permission denied on a monitoring function**: the login lacks `SYSMON`/`VIEW SERVER STATE`; generate
+  the DBA script (`scripts/sql/<database>/01-*.sql`).
 - **Scripts with CRLF** do not run in bash: `.gitattributes` pins LF; after cloning with `autocrlf`,
   `git add --renormalize .`.
 - **Project files in Cp1252 with CRLF** (common in legacy systems): when editing the analyzed system's code, keep its
