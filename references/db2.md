@@ -19,7 +19,7 @@ A real survey with a monitoring user (`CONNECT` + `SYSMON` through a group, plus
 | `MON_GET_*` | SQL0551N even with `SYSMON` | no triage in that database: `EXECUTE` grants for the DBA |
 | Lock event monitor tables | no `SELECT` (SQL0551N) | no deadlock history |
 | Lock event monitor | exists, but inactive | records nothing |
-| `mon_req_metrics` | `NONE` | lock wait, rows read and deadlocks **zero** per connection and for the database |
+| `mon_req_metrics` | `NONE` | lock wait, rows read, commits, executions and deadlocks **zero** in `MON_GET_DATABASE`/`MON_GET_CONNECTION`/`MON_GET_UNIT_OF_WORK` (only `TOTAL_CPU_TIME` and some waits move). Use the snapshot views, which do not depend on it: block `database-snapshot` (`SYSIBMADM.SNAPDB`) and `counters.sql` (`snapshot|` keys); history from the Prometheus exporter, if any |
 | `mon_obj_metrics` | `NONE` | buffer pool and per-table lock wait zero |
 | `mon_deadlock` | `WITHOUT_HIST` | deadlock event without the transaction's previous statements |
 | `locktimeout` | `-1` | endless lock wait: one stuck transaction holds the whole queue |
@@ -65,4 +65,7 @@ Generate the scripts for the DBA with `scripts/fill-template.sh` on:
   as a restart.
 - **No history of its own**: without the `03-historical-collection.sql` collection or the Prometheus exporter, only
   the cumulative values since activation exist. For the current rate, `counters.sql` twice + `rates.sh`.
+- **`mon_req_metrics = NONE` gives zeros, not errors**: the `check-access` block flags it in `REQ_METRICS_WARNING`;
+  the real database counters are in `SYSIBMADM.SNAPDB` (a real case: 4,209 commits in `MON_GET_DATABASE` against
+  146.8 million in `SNAPDB` over the same activation). Read the database volume from `SNAPDB` or from the exporter.
 - **Reserved words**: quote output aliases such as `"KEY"`, `"VALUE"`, `"TIME"` (the scripts already do).

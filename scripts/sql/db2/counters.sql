@@ -1,8 +1,18 @@
 -- Snapshot of cumulative counters in the common KEY,METRIC,VALUE format (same format as
 -- scripts/sql/sqlserver/counters.sql). Run it twice with an interval and pass both CSVs
--- to scripts/rates.sh. Keys: database|<name>, wait|<type>, query|<executable_id>, table|<name>.
--- With mon_req_metrics = NONE the database wait metrics are zero; the query metrics
+-- to scripts/rates.sh. Keys: database|<name>, snapshot|<name>, wait|<type>, query|<executable_id>, table|<name>.
+-- With mon_req_metrics = NONE the database| and wait| metrics are zero (except cpu_us and a few waits):
+-- read the volume from the snapshot| keys (SYSIBMADM.SNAPDB, independent of that parameter). The query metrics
 -- (package cache) depend on mon_act_metrics.
+SELECT 'snapshot|' || RTRIM(CURRENT SERVER), X.METRIC, X.VAL
+FROM SYSIBMADM.SNAPDB S,
+     LATERAL (VALUES ('commits', DOUBLE(S.COMMIT_SQL_STMTS)), ('selects', DOUBLE(S.SELECT_SQL_STMTS)),
+                     ('writes_stmts', DOUBLE(S.UID_SQL_STMTS)), ('reads', DOUBLE(S.ROWS_READ)),
+                     ('lock_waits', DOUBLE(S.LOCK_WAITS)), ('lock_wait_ms', DOUBLE(S.LOCK_WAIT_TIME)),
+                     ('deadlocks', DOUBLE(S.DEADLOCKS)), ('lock_timeouts', DOUBLE(S.LOCK_TIMEOUTS)),
+                     ('escalations', DOUBLE(S.LOCK_ESCALS)), ('pkg_cache_inserts', DOUBLE(S.PKG_CACHE_INSERTS)),
+                     ('pkg_cache_lookups', DOUBLE(S.PKG_CACHE_LOOKUPS))) AS X(METRIC, VAL)
+UNION ALL
 SELECT 'database|' || RTRIM(CURRENT SERVER) AS "KEY", X.METRIC, X.VAL AS "VALUE"
 FROM TABLE(MON_GET_DATABASE(-2)) D,
      LATERAL (VALUES ('executions', DOUBLE(D.SELECT_SQL_STMTS + D.UID_SQL_STMTS)), ('cpu_us', DOUBLE(D.TOTAL_CPU_TIME)),
