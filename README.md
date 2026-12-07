@@ -77,7 +77,7 @@ skill does not cover, the agent proposes adding it (`references/extending.md`).
 |---|---|
 | `SKILL.md` | phased method and rules |
 | `lenses/` | how to analyze: triage, RED/USE metrics, database, causality, window comparison; JVM thread dump, heap, GC log, Java antipatterns |
-| `references/` | how to operate: discovery, tools and installation, Grafana, SQL Server, DB2, WebSphere |
+| `references/` | how to operate: discovery, tools and installation, Grafana, SQL Server, DB2, WebSphere, JBoss/WildFly |
 | `templates/` | context, evidence, finding, hypothesis, report, validation plan |
 | `scripts/sql/sqlserver`, `scripts/sql/db2` | permissions, collection, queries with the same block names, hourly series and counters in the same format |
 | `scripts/thread_dump_summary.py`, `scripts/thread-dump.sh` | HotSpot and javacore thread dump summary (Python; awk fallback) |

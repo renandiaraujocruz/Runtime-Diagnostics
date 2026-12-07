@@ -1,7 +1,7 @@
 # Application server: traditional WebSphere (PMI metrics in Prometheus)
 
 The `was_*` metrics come from the PMI exporter; the usual labels are `cell`, `node`, `server`, `appname`, `servlet`,
-`ejb`, `pool`, `jndiname`; check the names your exporter really publishes. For other application servers (Liberty, JBoss, Spring Boot), look for equivalents (`jboss_*`, `hikaricp_*`, `jvm_*`,
+`ejb`, `pool`, `jndiname`; check the names your exporter really publishes. For JBoss EAP/WildFly see `references/jboss.md`; for other application servers (Liberty, Spring Boot), look for equivalents (`hikaricp_*`, `jvm_*`,
 `executor_*`) with the datasource's metric listing (`lenses/app-metrics-red-use.md`).
 
 ## Reference PromQL

@@ -31,7 +31,7 @@ started the conversation in. Script output in English is translated when shown.
 | Folder | Contents |
 |---|---|
 | `lenses/` | **how to analyze** each kind of evidence: triage, metrics (RED/USE), database, causality, window comparison; JVM: thread dump, heap, GC log, Java antipatterns |
-| `references/` | **how to operate** each tool: discovery, tools, MCPs and tunnels, remote collection, Grafana, SQL Server, DB2, WebSphere, extending the skill |
+| `references/` | **how to operate** each tool: discovery, tools, MCPs and tunnels, remote collection, Grafana, SQL Server, DB2, WebSphere, JBoss/WildFly, extending the skill |
 | `templates/` | context, evidence, finding, hypothesis, report, validation plan |
 | `scripts/` | collection and analysis (ready SQL for SQL Server and DB2, remote JVM/host collection in `remote/`, dump parsers, correlation, window comparison) |
 
@@ -103,7 +103,7 @@ For each source, the lens says what to look for; the reference says how to opera
 | Source | Lens | How to operate |
 |---|---|---|
 | Database: who causes and who suffers, expensive queries, deadlocks, isolation | `lenses/database.md` | `references/sqlserver.md`, `references/db2.md`, `scripts/sql/<database>/` |
-| Application and server metrics (RED/USE, pools, runtime) | `lenses/app-metrics-red-use.md` | `references/grafana.md`, `references/websphere.md` |
+| Application and server metrics (RED/USE, pools, runtime) | `lenses/app-metrics-red-use.md` | `references/grafana.md`, `references/websphere.md`, `references/jboss.md` |
 | JVM thread dump / javacore | `lenses/jvm-thread-dump.md` | collect: `scripts/remote/run.sh jvm-thread-dumps`; analyze: `scripts/thread_dump_summary.py`, `scripts/thread-dump.sh` |
 | JVM heap dump / histogram / native memory | `lenses/jvm-heap.md` | collect: `run.sh jvm-histogram`, `jvm-heap-dump`, `jvm-info`; analyze: `scripts/heap_dump_report.{sh,ps1}` |
 | JVM GC log / GC behaviour | `lenses/jvm-gc-log.md` | `run.sh jvm-gc-sample` when there is no GC log |
@@ -133,7 +133,7 @@ fix for real JVM patterns). When searching the code, cite `file:line`.
 - Database fixes: a script for the DBA (indexes, procedures, parameters) with rollback.
 - Application fixes: one issue and one branch per problem, with whatever issue and version control tools the session
   has.
-- Application server stopgaps: runtime settings, pools, concurrency (`references/websphere.md` or equivalent).
+- Application server stopgaps: runtime settings, pools, concurrency (`references/websphere.md`, `references/jboss.md` or equivalent).
 - Measurement: `lenses/window-comparison.md` — three equal windows (**now, before the change, same hour on the
   previous day**). Record before/after in `04-validation-plan.md` (`templates/validation-plan.md`) and in every issue.
 

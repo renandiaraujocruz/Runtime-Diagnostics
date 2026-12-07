@@ -21,7 +21,7 @@ its lenses.
    - JVM, Micrometer/Spring: `http_server_requests_seconds_*`, `hikaricp_connections_{active,pending,timeout_total}`,
      `jvm_memory_used_bytes`, `jvm_gc_pause_seconds_*`, `jvm_threads_*`, `process_cpu_usage`, `executor_*`.
    - JVM, traditional WebSphere (PMI): `was_*` — `references/websphere.md`.
-   - JVM, JBoss/WildFly, JMX exporter: `jboss_*`, `jmx_*`.
+   - JVM, JBoss EAP/WildFly: `base_*` (MicroProfile) and `jboss_*` — `references/jboss.md`; JMX exporter: `jmx_*`.
    - Containers: `container_cpu_usage_seconds_total`, `container_cpu_cfs_throttled_*`, `container_memory_working_set_bytes`.
    - OpenTelemetry semantic conventions: `http.server.request.duration`, `db.client.connection.*`, `process.*`.
 4. For analysis outside Grafana, download series as CSV with `scripts/prometheus-csv.sh` (format `time,series,value`).
