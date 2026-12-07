@@ -89,8 +89,9 @@ set +e
 "${transport[@]}" < "$payload" > "$archive"
 status=$?
 set -e
-if [ -s "$archive" ] && tar -tzf "$archive" >/dev/null 2>&1; then
-    tar -xzf "$archive" -C "$out" && rm -f "$archive"
+# Archive through stdin: GNU tar reads "C:/..." (an absolute --out on Windows) as an rsh host ("Cannot connect to C:").
+if [ -s "$archive" ] && tar -tzf - < "$archive" >/dev/null 2>&1; then
+    tar -xzf - -C "$out" < "$archive" && rm -f "$archive"
     echo "Results in $out:" >&2; (cd "$out" && find . -type f ! -name '.*' | sed 's|^\./|  |' | sort) >&2
 else
     rm -f "$archive"; rmdir "$out" 2>/dev/null || true
