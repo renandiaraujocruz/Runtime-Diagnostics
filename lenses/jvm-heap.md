@@ -11,8 +11,11 @@ it.
   `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps`.
 - **OpenJ9 / IBM J9**: `jcmd <pid> Dump.heap` or `-Xdump:heap` (PHD format; `-Xdump:system` produces a core for MAT
   with DTFJ). On WebSphere, `generateHeapDump` through wsadmin.
-- **Cheap alternative (no long pause)**: class histogram `jcmd <pid> GC.class_histogram > histo-<time>.txt`
-  (or `jmap -histo:live`). Take 2 or 3 over time to see growth.
+- **Cheap alternative**: class histogram `jcmd <pid> GC.class_histogram > histo-<time>.txt`
+  (or `jmap -histo:live`). Take 2 or 3 over time to see growth. It is cheaper than a heap dump but **not free**: the
+  live count forces a full GC, and on JDK 8 the G1 full GC is single-threaded. A real case: about 6 s of pause per
+  histogram or heap dump with 1 GB live, 22 million objects and 1 GC thread. `--no-gc` (`-all`) avoids the pause
+  and counts garbage too.
 - **Native memory** (high RSS with a normal heap): `-XX:NativeMemoryTracking=summary` +
   `jcmd <pid> VM.native_memory summary` (HotSpot); `-Xdump:java` + the `NATIVEMEMINFO` section of the javacore (OpenJ9).
 
