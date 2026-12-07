@@ -9,6 +9,9 @@
 #   PROMETHEUS_URL=https://prometheus.example                      (direct API)
 #   GRAFANA_URL + token (GRAFANA_SERVICE_ACCOUNT_TOKEN or the credential store) + PROMETHEUS_UID (Grafana proxy)
 # The time,series,value header is printed by default; NO_HEADER=1 to append to an existing file.
+# LABELS=pod,instance keeps only those labels in the series suffix, in that order (default: every label).
+#   Use it to drop labels that change on restarts (the exporter pod, endpoint) and break pairing in correlation.ps1;
+#   or aggregate in the expression itself: sum by (pod) (...).
 set -euo pipefail
 # shellcheck source=scripts/mcp/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp/common.sh"   # grafana_token: environment or credential store
@@ -53,9 +56,11 @@ response=$(auth | curl --config - "${curl_opts[@]}" "$url" --data-urlencode "que
     echo "ERROR ($name, curl exit $rc): $(jq -r '.error // .' <<<"$response" 2>/dev/null || printf '%s' "$response")" >&2; exit 2; }
 
 [ "${NO_HEADER:-0}" = 1 ] || echo "time,series,value"
-jq -r --arg n "$name" '
-  .data.result[]
-  | ([.metric | to_entries[] | select(.key != "__name__") | .value] | join("|")) as $r
+jq -r --arg n "$name" --arg labels "${LABELS:-}" '
+  ($labels | split(",") | map(select(. != ""))) as $keep
+  | .data.result[]
+  | (if ($keep | length) > 0 then [$keep[] as $k | .metric[$k] // ""]
+     else [.metric | to_entries[] | select(.key != "__name__") | .value] end | join("|")) as $r
   | ($n + (if $r == "" then "" else "|" + $r end)) as $s
   | .values[] | select(.[1] != "NaN" and .[1] != "+Inf" and .[1] != "-Inf")
   | [ (.[0] | localtime | strftime("%Y-%m-%dT%H:%M:%S")), $s, (.[1] | tonumber) ] | @csv' <<<"$response"

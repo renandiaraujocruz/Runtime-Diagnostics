@@ -22,6 +22,10 @@ NO_HEADER=1 scripts/prometheus-csv.sh conn_s '<connection hold time by (server)>
 pwsh scripts/correlation.ps1 -Path series.csv -Pairs 'ws_s|*~mdb_s|*' -Controls conn_s
 ```
 
+By default the suffix is made of **every label** of the series. Labels that change on restarts (the exporter's
+`pod`, `endpoint`) break the pairing of series downloaded at different times: download with `LABELS=server` (or
+aggregate with `sum by (server)`) so both sides carry the same suffix.
+
 Database series go into the same file (`hourly-series.sql`, `rows-to-csv.sh`). Without `pwsh`, any available
 statistics tool will do, as long as it computes the same indicators. Finally, **confirm the mechanism with
 independent evidence** (dump or code): Granger shows precedence, not mechanism.
