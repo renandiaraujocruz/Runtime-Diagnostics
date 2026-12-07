@@ -64,11 +64,12 @@ A database reachable only through a bastion host or a cluster gets a tunnel (`--
 login), otherwise it answers with the command to run, and `connection.sh tunnel <name>` runs it so you type the
 credentials.
 
-## Remote collection
+## Remote collection and self-improvement
 
 `scripts/remote/run.sh` runs known, reviewable collection scripts (thread dumps, `jstat`, histograms, heap dump, host
 snapshot) on a server or container through ssh, kubectl or oc, with the credentials typed by you in the terminal and
-nothing installed on the target (`references/remote-collection.md`).
+nothing installed on the target (`references/remote-collection.md`). When an investigation meets a stack or tool the
+skill does not cover, the agent proposes adding it (`references/extending.md`).
 
 ## Layout
 

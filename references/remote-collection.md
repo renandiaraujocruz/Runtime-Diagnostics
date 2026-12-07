@@ -47,7 +47,8 @@ lists them (secrets masked) and stops. Analyze the results with the lenses (`len
    `01-evidence.md`.
 5. A heap dump needs a separate authorization naming the pause and the sensitive content, and `--confirm-pause`.
 
-Never improvise a remote command outside these scripts when a script covers the need.
+Never improvise a remote command outside these scripts when a script covers the need; a new recurring need becomes a
+new script (see `references/extending.md`).
 
 ## Keys, forced commands and why not chroot
 

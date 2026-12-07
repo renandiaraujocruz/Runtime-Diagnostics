@@ -22,8 +22,11 @@
 | | database / metrics / thread dump / heap dump / GC log / profile / logs / code | | | |
 
 ## 5. Gaps
-| What is missing | Why it matters | How to get it | Who |
-|---|---|---|---|
+| What is missing | Kind (access / tool / artifact / skill) | Why it matters | How to get it | Who |
+|---|---|---|---|---|
+
+Kind "skill": a stack, tool or recurring procedure the skill does not cover yet; proposed to the user at the end
+(`references/extending.md`).
 
 ## 6. Initial hypotheses
 <the user's and yours, marked as such>

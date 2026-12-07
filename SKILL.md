@@ -31,7 +31,7 @@ started the conversation in. Script output in English is translated when shown.
 | Folder | Contents |
 |---|---|
 | `lenses/` | **how to analyze** each kind of evidence: triage, metrics (RED/USE), database, causality, window comparison; JVM: thread dump, heap, GC log, Java antipatterns |
-| `references/` | **how to operate** each tool: discovery, tools, MCPs and tunnels, remote collection, Grafana, SQL Server, DB2, WebSphere |
+| `references/` | **how to operate** each tool: discovery, tools, MCPs and tunnels, remote collection, Grafana, SQL Server, DB2, WebSphere, extending the skill |
 | `templates/` | context, evidence, finding, hypothesis, report, validation plan |
 | `scripts/` | collection and analysis (ready SQL for SQL Server and DB2, remote JVM/host collection in `remote/`, dump parsers, correlation, window comparison) |
 
@@ -80,7 +80,9 @@ Discover before asking (details in `references/discovery.md`):
    "Check access"); other databases, `lenses/database.md`. If a permission or collection is missing, generate the
    script for the DBA from `scripts/sql/<database>/01-*.sql` and `02-*.sql`, explaining what each item grants and
    what it costs.
-6. Record what is **missing** (tool, access, artifact) and carry on with what there is.
+6. Record what is **missing** (tool, access, artifact) and carry on with what there is. Also record what **the skill
+   does not cover** (a runtime, database, server, metrics source or procedure without a lens, reference or script):
+   kind "skill" in the gaps of `00-context.md`.
 
 Open the **investigation folder** (`RUN_DIR`): the client's session folder if there is one
 (`<session>/diagnostics/<YYYY-MM-DD>-<slug>/`), otherwise `~/.agents/diagnostics-runs/<YYYY-MM-DD>-<slug>/`, or the
@@ -143,7 +145,9 @@ fix for real JVM patterns). When searching the code, cite `file:line`.
 and next steps. For the DBA, each parameter with gain and cost. Findings follow `templates/finding.md` (ID `DIAG-NN`,
 kind, evidence, impact, confidence, recommendation).
 
-When closing, show the user the summary, the priorities and the `RUN_DIR` path. **Resuming**: with new data or
+When closing, show the user the summary, the priorities and the `RUN_DIR` path. **Self-improvement**: if the gaps
+include kind "skill", propose adding that support to the skill — what (files) and with which content from this
+investigation, generalized — and do it only if the user agrees (`references/extending.md`). **Resuming**: with new data or
 validation results, add an "Updates" section to `00-context.md`, redo from the affected phase and keep the previous
 report as `03-report.v<N>.md`.
 
