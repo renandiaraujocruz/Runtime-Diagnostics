@@ -10,7 +10,8 @@
 #
 # Usage: thread-dump.sh <file> [application-package-regex]
 #   The regex identifies application frames (e.g. 'com/acme/|myapp/'). Without it, the first frame
-#   outside java, javax, jdk, sun, com/ibm, com/sun, org/apache, org/eclipse counts as application.
+#   outside the JDK and the common server/library packages (java, javax, jdk, sun, com/ibm,
+#   com/sun, org/apache, org/eclipse, org/jboss, org/wildfly, org/xnio, io/undertow, io/netty...) counts as application.
 # With several dumps in the same file, analyzes them together (counts add up); split them if needed.
 set -euo pipefail
 export LC_ALL=C
@@ -24,7 +25,7 @@ function normalize_frame(f) {
 }
 function is_app(f) {
     if (APP != "") return f ~ APP
-    return f !~ /^(java|javax|jdk|sun|com\/ibm|com\/sun|org\/apache|org\/eclipse|org\/w3c|org\/xml|org\/omg)\//
+    return f !~ /^(java|javax|jdk|sun|com\/ibm|com\/sun|org\/apache|org\/eclipse|org\/w3c|org\/xml|org\/omg|org\/jboss|org\/wildfly|org\/xnio|io\/undertow|com\/arjuna|org\/jgroups|org\/infinispan|io\/netty|okhttp3|okio|io\/opentelemetry|org\/jolokia|org\/hibernate|org\/springframework)\//
 }
 function close_thread() {
     if (name == "") return
