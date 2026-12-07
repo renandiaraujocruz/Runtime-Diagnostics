@@ -159,7 +159,8 @@ public class DbMcp {
         if (c == null) throw new IllegalArgumentException("unknown connection: " + name + " (see list_connections)");
         return c;
     }
-    static String type(JsonNode c) { return c.path("type").asText(); }
+    // case-insensitive: "DB2" and "db2" are the same type (a hand-edited connections.json used "DB2")
+    static String type(JsonNode c) { return c.path("type").asText().trim().toLowerCase(java.util.Locale.ROOT); }
     static String db(JsonNode c, JsonNode a) {
         String d = a.path("database").asText("");
         return d.isBlank() ? c.path("database").asText("") : d;
