@@ -12,6 +12,8 @@
 set -euo pipefail
 # shellcheck source=scripts/mcp/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp/common.sh"   # grafana_token: environment or credential store
+# Git Bash rewrites arguments that look like paths (a PromQL "/" or a SQL comment reached the server mangled).
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 export LC_ALL=C.UTF-8
 
 conf="${1:?metrics.conf}"; min="${2:?minutes}"; before_txt="${3:-}"

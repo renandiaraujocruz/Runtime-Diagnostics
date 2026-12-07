@@ -13,6 +13,9 @@ set -euo pipefail
 # shellcheck source=scripts/mcp/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp/common.sh"   # grafana_token: environment or credential store
 export LC_ALL=C.UTF-8
+# Git Bash rewrites arguments that look like paths: "query=...}/1048576" reached Prometheus as
+# "...}C:/Program Files/Git/1048576" (HTTP 400). No argument here is a path for a Windows program.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 name="${1:?name}"; expr="${2:?expression}"; from="${3:-now-6h}"; to="${4:-now}"; step="${5:-60}"
 
