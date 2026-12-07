@@ -14,7 +14,12 @@ SELECT CURRENT USER AS LOGIN_NAME, CURRENT SERVER AS DATABASE_NAME,
        (SELECT LISTAGG(RTRIM(NAME) || '=' || RTRIM(VALUE), ', ') FROM SYSIBMADM.DBCFG
          WHERE NAME IN ('mon_req_metrics', 'mon_act_metrics', 'mon_obj_metrics', 'mon_deadlock', 'mon_lockwait', 'mon_lw_thresh', 'mon_locktimeout', 'locktimeout', 'cur_commit')) AS MONITORING_CONFIG,
        (SELECT LISTAGG(RTRIM(EVMONNAME) || '(' || RTRIM(TARGET_TYPE) || ',state=' || CHAR(EVENT_MON_STATE(EVMONNAME)) || ')', ', ')
-          FROM SYSCAT.EVENTMONITORS) AS EVENT_MONITORS
+          FROM SYSCAT.EVENTMONITORS) AS EVENT_MONITORS,
+       -- SYSMON in AUTHORITIES does not prove MON_GET_* works: list who holds EXECUTE in THIS database
+       -- and confirm with the triage-now block (SQL0551N = EXECUTE missing; see references/db2.md)
+       (SELECT COALESCE(LISTAGG(RTRIM(A.GRANTEE) || '(' || A.GRANTEETYPE || ')', ','), 'none')
+          FROM SYSCAT.ROUTINEAUTH A JOIN SYSCAT.ROUTINES R ON R.SPECIFICNAME = A.SPECIFICNAME AND R.ROUTINESCHEMA = A.SCHEMA
+         WHERE R.ROUTINESCHEMA = 'SYSPROC' AND R.ROUTINENAME = 'MON_GET_CONNECTION' AND A.EXECUTEAUTH IN ('Y', 'G')) AS MON_GET_EXECUTE
 FROM SYSIBM.SYSDUMMY1;
 
 -- @block triage-now

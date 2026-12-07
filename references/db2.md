@@ -2,14 +2,21 @@
 
 ## Check access
 
-Run the `check-access` block of `scripts/sql/db2/queries.sql`. It shows the user's authorities, the database's
-monitoring parameters and the event monitors with their state (1 = active).
+Run the `check-access` block of `scripts/sql/db2/queries.sql` **on each database** of the connection
+(`database` parameter of the MCP). It shows the user's authorities, the database's monitoring parameters, the event
+monitors with their state (1 = active) and `MON_GET_EXECUTE`: which grantees hold `EXECUTE` on
+`SYSPROC.MON_GET_CONNECTION` in that database. Then confirm with a real call (the `triage-now` block): **holding
+`SYSMON` in `AUTHORITIES` does not prove the `MON_GET_*` functions work**. In a real survey (four databases of the
+same instance, same user with `CONNECT` + `SYSMON`), they worked only in the database that had an explicit
+`GRANT EXECUTE … TO GROUP <monitor group>`; in the other three they failed with SQL0551N (`EXECUTE` on
+`SYSPROC.MON_GET_CONNECTION`). The fix is the `EXECUTE` block of `01-monitor-user.sql` with `GRANTEE_TYPE=GROUP`.
 
-A real survey with a monitoring user (`CONNECT` + `SYSMON` through a group):
+A real survey with a monitoring user (`CONNECT` + `SYSMON` through a group, plus `EXECUTE` on the functions):
 
 | Item | Situation | Effect on the analysis |
 |---|---|---|
-| `MON_GET_*`, `SYSIBMADM.MON_*`, catalog | accessible | almost everything works |
+| `MON_GET_*`, `SYSIBMADM.MON_*`, catalog | accessible (with `EXECUTE`) | almost everything works |
+| `MON_GET_*` | SQL0551N even with `SYSMON` | no triage in that database: `EXECUTE` grants for the DBA |
 | Lock event monitor tables | no `SELECT` (SQL0551N) | no deadlock history |
 | Lock event monitor | exists, but inactive | records nothing |
 | `mon_req_metrics` | `NONE` | lock wait, rows read and deadlocks **zero** per connection and for the database |
@@ -18,8 +25,9 @@ A real survey with a monitoring user (`CONNECT` + `SYSMON` through a group):
 | `locktimeout` | `-1` | endless lock wait: one stuck transaction holds the whole queue |
 
 Generate the scripts for the DBA with `scripts/fill-template.sh` on:
-- `scripts/sql/db2/01-monitor-user.sql` — `CONNECT`, `SYSMON` (or `EXECUTE` on the functions) and `SELECT` on the
-  event monitor tables. In DB2 the user lives in the OS/LDAP; the script only grants access.
+- `scripts/sql/db2/01-monitor-user.sql` — `CONNECT`, `SYSMON`, `EXECUTE` on the functions (needed even with
+  `SYSMON`) and `SELECT` on the event monitor tables, to a `USER` or `GROUP` (`GRANTEE_TYPE`), **one run per
+  database**. In DB2 the user lives in the OS/LDAP; the script only grants access.
 - `scripts/sql/db2/02-monitoring.sql` — monitoring parameters and the lock event monitor, each item with gain and
   cost.
 - `scripts/sql/db2/03-historical-collection.sql` — scheduled counter collection (DB2 has no Query Store); feeds
