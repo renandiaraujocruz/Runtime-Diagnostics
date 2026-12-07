@@ -49,6 +49,10 @@ Generate the scripts for the DBA with `scripts/fill-template.sh` on:
 
 ## Pitfalls
 
+- **One `java.util.Timer` thread per physical connection (JCC)**: with `queryTimeout` set (JPA/EJB containers set it),
+  the JCC driver keeps a `Timer` per connection by default (`timerLevelForQueryTimeOut`, connection level). A real
+  case: 104 idle `Timer-N` threads, one per `T4XAConnection` (confirmed with OQL on the heap dump). Not a leak while
+  the `Timer-N` numbering stays close to the count; it grows with the pool sizes.
 - **`STMT_TEXT` is a CLOB**: the skill's `databases` MCP returns it as text (up to 32,000 characters); other JDBC MCPs
   return an object (`com.ibm.db2.jcc.am.co@...`). To keep results small, cut it: `VARCHAR(SUBSTR(STMT_TEXT, 1, 200), 200)`.
 - **One connection per database**: a DB2 connection opens one database; the schemas inside it are all reachable.
