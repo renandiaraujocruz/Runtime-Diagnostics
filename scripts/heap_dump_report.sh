@@ -16,7 +16,8 @@ find_mat() {
     local c
     for c in "${MAT_HOME:+$MAT_HOME/ParseHeapDump.sh}" "$(command -v ParseHeapDump.sh 2>/dev/null || true)" \
              /opt/mat/ParseHeapDump.sh "$HOME/mat/ParseHeapDump.sh" /Applications/MemoryAnalyzer.app/Contents/Eclipse/ParseHeapDump.sh; do
-        [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return 0; }
+        # -f, not -x: some distributions and container images ship ParseHeapDump.sh without the execute bit
+        [ -n "$c" ] && [ -f "$c" ] && { echo "$c"; return 0; }
     done
     return 1
 }
@@ -49,7 +50,18 @@ EOF
     fi
     out="${heap%.*}_mat"
     echo "Running MAT headless ($mat) — this may take several minutes and needs memory ~ heap size..." >&2
-    "$mat" "$heap" org.eclipse.mat.api:suspects org.eclipse.mat.api:overview org.eclipse.mat.api:top_components >&2
+    reports=(org.eclipse.mat.api:suspects org.eclipse.mat.api:overview org.eclipse.mat.api:top_components)
+    matdir=$(dirname "$mat")
+    launcher=$(ls "$matdir"/plugins/org.eclipse.equinox.launcher_*.jar 2>/dev/null | head -n 1 || true)
+    if [ -x "$matdir/MemoryAnalyzer" ] || [ -z "$launcher" ]; then
+        sh "$mat" "$heap" "${reports[@]}" >&2
+    else
+        # Launcher without the execute bit (some container images): start Equinox directly. MAT_XMX replaces the
+        # -Xmx of MemoryAnalyzer.ini; the configuration is copied because the install folder may be read-only.
+        cfg=$(mktemp -d); cp -r "$matdir/configuration/." "$cfg/"
+        java "-Xmx${MAT_XMX:-8g}" -jar "$launcher" -consoleLog -nosplash -configuration "$cfg" -data "$cfg/ws" \
+            -application org.eclipse.mat.api.parse "$heap" "${reports[@]}" >&2
+    fi
     mkdir -p "$out"
     base="${heap%.*}"
     shopt -s nullglob
@@ -58,7 +70,9 @@ EOF
     for z in "${zips[@]}"; do
         name=$(basename "$z" .zip); name="${name#$(basename "$base")_}"
         mkdir -p "$out/$name"
-        unzip -oq "$z" -d "$out/$name"
+        if command -v unzip >/dev/null; then unzip -oq "$z" -d "$out/$name"
+        elif command -v jar >/dev/null; then (cd "$out/$name" && jar xf "$z")
+        else python3 -m zipfile -e "$z" "$out/$name"; fi
         html_to_text "$out/$name"/index.html "$out/$name"/pages/*.html > "$out/$name.txt" 2>/dev/null || true
     done
     echo "# MAT reports (text) in $out"

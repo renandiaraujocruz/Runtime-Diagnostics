@@ -22,7 +22,12 @@ it.
 runs Eclipse MAT headless (Leak Suspects, Top Components, System Overview) when it finds `MAT_HOME` or
 `ParseHeapDump`, and converts the HTML reports to text. Secrets in the JVM command line and system properties are masked
 in the text; the `.hprof`, its indexes and the `.zip` reports are not: keep them out of the investigation folder and
-delete them at the end. With histograms, it shows the largest classes and the growth
+delete them at the end. MAT in a container (any image with `/opt/mat`): mount the dump folder read-write (MAT writes
+its indexes next to the dump) and run `MAT_HOME=/opt/mat MAT_XMX=8g bash heap_dump_report.sh /heap/<file>.hprof`
+with `--network none`; when the launcher lacks the execute bit, the script starts Equinox with `java -jar`. Cost: 19 min
+with 4 CPUs for a 1.7 GB dump and 22 million objects. With the indexes built, OQL queries take seconds
+(`-command="oql \"SELECT ...\"" -format=csv -unzip org.eclipse.mat.api:query`), for example who holds a class:
+`SELECT classof(r).@name FROM OBJECTS ( SELECT OBJECTS inbounds(t) FROM java.util.Timer t ) r`. With histograms, it shows the largest classes and the growth
 from the first to the last. Without MAT, it explains how to get it and falls back to the histogram. For OpenJ9
 PHD/core files, MAT needs the DTFJ plugin. If the session has another tool or canvas that reads these formats,
 suggest it to the user.
