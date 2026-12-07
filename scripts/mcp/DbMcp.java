@@ -209,12 +209,103 @@ public class DbMcp {
                 }
                 default -> throw new IllegalArgumentException("unsupported type " + type(c) + " in connection " + name);
             };
+            reach(name, c, host, port);
             cn = DriverManager.getConnection(url, p);
             cn.setReadOnly(true);
             cn.setAutoCommit(false);
             pool.put(key, cn);
             return cn;
         }
+    }
+
+    // ---------- tunnels ----------
+    // "tunnel": {"type": "ssh", "via": "user@bastion", "via_port": 22, "jump": "user@other", "remote_host": "db.internal",
+    //            "remote_port": 50000, "auto": true}
+    //         | {"type": "kubectl" | "oc", "context": "...", "namespace": "...", "target": "svc/db2", "remote_port": 50000}
+    // The connection's host/port is the local end (127.0.0.1:<local port>). The server opens the tunnel by itself
+    // when that needs no prompt (SSH key or agent, kubectl/oc already logged in); otherwise the error carries the
+    // command for the user to run in a terminal, where they type the credentials.
+    static final Map<String, Process> tunnels = new HashMap<>();
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> tunnels.values().forEach(Process::destroy)));
+    }
+
+    static boolean portOpen(String host, int port, int timeoutMs) {
+        try (java.net.Socket s = new java.net.Socket()) {
+            s.connect(new java.net.InetSocketAddress(host, port), timeoutMs);
+            return true;
+        } catch (IOException e) { return false; }
+    }
+    static boolean local(String host) { return host.equals("localhost") || host.equals("127.0.0.1") || host.equals("::1"); }
+
+    static List<String> tunnelCommand(JsonNode c, boolean batch) {
+        JsonNode t = c.path("tunnel");
+        int localPort = c.path("port").asInt(), remotePort = t.path("remote_port").asInt(localPort);
+        List<String> cmd = new ArrayList<>();
+        switch (t.path("type").asText()) {
+            case "ssh" -> {
+                cmd.addAll(List.of("ssh", "-N", "-L", "127.0.0.1:" + localPort + ":" + t.path("remote_host").asText() + ":" + remotePort,
+                    "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30"));
+                if (batch) cmd.addAll(List.of("-o", "BatchMode=yes"));
+                if (t.hasNonNull("via_port") && t.path("via_port").asInt() != 22) cmd.addAll(List.of("-p", t.path("via_port").asText()));
+                if (!t.path("jump").asText("").isBlank()) cmd.addAll(List.of("-J", t.path("jump").asText()));
+                cmd.add(t.path("via").asText());
+            }
+            case "kubectl", "oc" -> {
+                cmd.add(t.path("type").asText());
+                if (!t.path("context").asText("").isBlank()) cmd.addAll(List.of("--context", t.path("context").asText()));
+                if (!t.path("namespace").asText("").isBlank()) cmd.addAll(List.of("-n", t.path("namespace").asText()));
+                cmd.addAll(List.of("port-forward", "--address", "127.0.0.1", t.path("target").asText(), localPort + ":" + remotePort));
+            }
+            default -> throw new IllegalArgumentException("unknown tunnel type: " + t.path("type").asText());
+        }
+        return cmd;
+    }
+    static String shellLine(List<String> cmd) {
+        StringBuilder b = new StringBuilder();
+        for (String s : cmd) { if (b.length() > 0) b.append(' '); b.append(s.matches("[\\w@%+=:,./-]+") ? s : "'" + s.replace("'", "'\\''") + "'"); }
+        return b.toString();
+    }
+
+    static boolean startTunnel(String name, JsonNode c, String host, int port) {
+        Process old = tunnels.remove(name);
+        if (old != null) old.destroy();
+        if (!c.path("tunnel").path("auto").asBoolean(true)) return false;
+        try {
+            File devNull = new File(System.getProperty("os.name").startsWith("Windows") ? "NUL" : "/dev/null");
+            Process p = new ProcessBuilder(tunnelCommand(c, true)).redirectInput(devNull)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            long until = System.currentTimeMillis() + 20_000;
+            while (System.currentTimeMillis() < until) {
+                if (portOpen(host, port, 500)) { tunnels.put(name, p); System.err.println("tunnel for " + name + " opened"); return true; }
+                if (!p.isAlive()) return false;   // needs a password, host key not known, not logged in...
+                Thread.sleep(300);
+            }
+            p.destroy();
+        } catch (IOException | InterruptedException e) { System.err.println("tunnel for " + name + ": " + e.getMessage()); }
+        return false;
+    }
+
+    // Before connecting: is anything listening? If not, open the tunnel or say exactly what to do.
+    static void reach(String name, JsonNode c, String host, int port) {
+        if (portOpen(host, port, 3000)) return;
+        JsonNode t = c.path("tunnel");
+        if (t.isObject() && !t.isEmpty()) {
+            if (startTunnel(name, c, host, port)) return;
+            String how = switch (t.path("type").asText()) {
+                case "ssh" -> "type the SSH password (or key passphrase) when asked";
+                default -> "if it says you are not logged in, run '" + t.path("type").asText() + " login' first";
+            };
+            throw new IllegalStateException("the tunnel of connection " + name + " is down and could not be opened without a prompt. "
+                + "Ask the user to run, in a terminal they keep open: " + shellLine(tunnelCommand(c, false))
+                + "   (" + how + "; or: connection.ps1 tunnel -Name " + name + " / connection.sh tunnel " + name + "). Then call again.");
+        }
+        if (local(host)) throw new IllegalStateException("nothing listens on " + host + ":" + port + " (connection " + name
+            + "): a closed tunnel? Configure it once so the skill can open it or say how: connection.ps1 set-tunnel -Name " + name
+            + " -Tunnel ssh -Via user@bastion -RemoteHost <db host> -RemotePort <db port>  (or -Tunnel kubectl|oc -Namespace <ns> -Target svc/<name>; connection.sh set-tunnel)");
+        throw new IllegalStateException(host + ":" + port + " is not reachable from this machine (connection " + name
+            + "). If the database is only reachable through a bastion host or a cluster, configure a tunnel: connection.ps1 set-tunnel -Name "
+            + name + " -Tunnel ssh -Via user@bastion  (or -Tunnel kubectl|oc -Namespace <ns> -Target svc/<name>; connection.sh set-tunnel)");
     }
 
     static void done(Connection cn) { try { cn.rollback(); } catch (SQLException ignored) { } }
@@ -228,6 +319,9 @@ public class DbMcp {
                 .put("server", c.path("host").asText() + ":" + c.path("port").asInt()).put("user", c.path("user").asText())
                 .put("default_database", c.path("database").asText(""));
             if (c.has("databases")) o.set("databases", c.get("databases"));
+            if (c.path("tunnel").isObject() && !c.path("tunnel").isEmpty()) {
+                try { o.put("tunnel", shellLine(tunnelCommand(c, false))); } catch (RuntimeException ex) { o.put("tunnel", "invalid: " + ex.getMessage()); }
+            }
         });
         return list;
     }

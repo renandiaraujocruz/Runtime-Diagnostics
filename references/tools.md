@@ -11,6 +11,7 @@ investigation does not depend on it: in another environment, use whatever MCPs a
 | Skill | Claude Code and GitHub Copilot | folder in `~/.agents/skills` (read by Copilot) and link in `~/.claude/skills` |
 | MCP `grafana` (mcp-grafana) | dashboards, PromQL, SQL through a datasource | `~/.local/bin/mcp-grafana`; `GRAFANA_URL` in the MCP config; token in the system credential store |
 | MCP `databases` (`scripts/mcp/DbMcp.java`) | read-only SQL on every connection: SQL Server, DB2, PostgreSQL | connections in `~/.config/runtime-diagnostics/connections.json`; passwords in the system credential store |
+| ssh / kubectl / oc (optional) | database tunnels | PATH |
 | jbang + Java 17+ | runs the database MCP (drivers from Maven Central) | PATH (`INSTALL_JBANG=1 install.sh`, `install.ps1 -InstallJbang`) |
 | jq, curl, Git Bash | `.sh` scripts | PATH |
 | PowerShell 7 | `correlation.ps1` | PATH |
@@ -72,6 +73,36 @@ that a start takes a few seconds.
 add each server again with `connection add` (databases of the same server in one connection), check with
 `connection test`, then delete the old folder and the old `db-*` entries (`claude mcp remove --scope user db-<name>`;
 from `~/.copilot/mcp-config.json` and the VS Code profile `mcp.json`).
+
+## Tunnels
+
+Databases this machine does not reach directly (behind a bastion host, inside a cluster) get a tunnel in the
+connection. Host and port of the connection become the local end (`127.0.0.1:<local port>`); the tunnel keeps the
+real address:
+
+```
+./connection.sh add --type db2 --name core --host db2.internal --port 50000 --user MONITOR --databases DB1 \
+                    --tunnel ssh --via me@bastion.example [--jump me@outer] [--local-port 50000]
+./connection.sh set-tunnel sales --tunnel oc --namespace databases --target svc/mssql [--context prod]
+./connection.sh set-tunnel core --tunnel ssh --via me@bastion.example --remote-host db2.internal --remote-port 50000
+./connection.sh set-tunnel core --tunnel none          # back to a direct connection
+./connection.sh tunnel core                             # opens it in this terminal; you type the credentials
+```
+
+(PowerShell: `-Tunnel ssh -Via me@bastion.example -RemoteHost … -RemotePort … -LocalPort …`, `-Tunnel oc -Namespace …
+-Target …`.) What happens when the MCP needs the database and nothing listens on the local end:
+
+1. **It opens the tunnel by itself when no prompt is needed**: SSH with a key in the agent (`ssh-agent`, Windows
+   "OpenSSH Authentication Agent") and a known host key; `kubectl`/`oc` with an active login. The tunnel lives while
+   the MCP lives. `--no-auto` disables this for a connection.
+2. **Otherwise it answers with the exact command** (`ssh -N -L 127.0.0.1:<local>:<db host>:<db port> user@bastion`,
+   `oc -n <ns> port-forward svc/<name> <local>:<port>`). Relay it to the user, who runs it in a terminal they keep
+   open (or `connection tunnel <name>`), types the password, and asks again.
+3. **Without a tunnel configured** it says whether nothing listens on `localhost` (a closed tunnel opened by hand) or
+   the server is not reachable from this machine, and how to configure a tunnel for that connection.
+
+`connection test` goes through the same path, so it is the way to check a tunnel. The first SSH connection to a
+bastion must be made interactively once (it records the host key in `known_hosts`).
 
 ## Common problems
 

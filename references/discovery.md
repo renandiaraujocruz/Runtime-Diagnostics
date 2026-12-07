@@ -22,8 +22,9 @@ With **more than one** candidate database, Grafana or environment (different app
 by side), confirm with the user which system is under analysis before concluding anything. Write tools exposed by an
 MCP are not used in the investigation.
 
-If the MCP does not answer: "connection refused" on `localhost` usually means a closed tunnel/port-forward; ask the
-user to open it. Common installation problems are in `references/tools.md`.
+If the MCP does not answer: the skill's `databases` MCP explains it (a tunnel it could not open, with the command the
+user must run, or a server not reachable from this machine, with how to configure a tunnel); for other MCPs,
+"connection refused" on `localhost` usually means a closed tunnel/port-forward: ask the user to open it. Common installation problems are in `references/tools.md`.
 
 ## 2. Local tools
 

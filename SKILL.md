@@ -31,7 +31,7 @@ started the conversation in. Script output in English is translated when shown.
 | Folder | Contents |
 |---|---|
 | `lenses/` | **how to analyze** each kind of evidence: triage, metrics (RED/USE), database, causality, window comparison; JVM: thread dump, heap, GC log, Java antipatterns |
-| `references/` | **how to operate** each tool: discovery, tools and MCPs, Grafana, SQL Server, DB2, WebSphere |
+| `references/` | **how to operate** each tool: discovery, tools, MCPs and tunnels, Grafana, SQL Server, DB2, WebSphere |
 | `templates/` | context, evidence, finding, hypothesis, report, validation plan |
 | `scripts/` | collection and analysis (ready SQL for SQL Server and DB2, dump parsers, correlation, window comparison) |
 
@@ -70,8 +70,10 @@ Discover before asking (details in `references/discovery.md`):
    respecting `COPILOT_HOME`). If one of them analyzes the kind of artifact at hand (dumps, metrics), **suggest it to
    the user**, saying what it adds.
 4. **Which target is the system under analysis**: with more than one candidate connection, Grafana or environment,
-   confirm with the user. Run a trivial query on each source you will use ("connection refused" on `localhost`
-   usually means a closed tunnel).
+   confirm with the user. Run a trivial query on each source you will use. When a database is not reachable, the
+   `databases` MCP says why: a tunnel it could not open (relay the command it gives; the user runs it and types the
+   credentials) or a server this machine does not reach (suggest configuring a tunnel for that connection,
+   `references/tools.md` → "Tunnels").
 5. **Monitoring permissions**: SQL Server and DB2 have a ready check (`references/sqlserver.md`, `references/db2.md` →
    "Check access"); other databases, `lenses/database.md`. If a permission or collection is missing, generate the
    script for the DBA from `scripts/sql/<database>/01-*.sql` and `02-*.sql`, explaining what each item grants and

@@ -59,6 +59,11 @@ Manager, macOS Keychain, Linux Secret Service); the MCP configuration and `~/.co
 never hold it. DB2 connects per database, so list the instance's databases in `--databases`. Use a monitoring login:
 the templates for the DBA are in `scripts/sql/<database>/`. Details and limits in `references/tools.md`.
 
+A database reachable only through a bastion host or a cluster gets a tunnel (`--tunnel ssh --via user@bastion`, or
+`--tunnel kubectl|oc --target svc/<name>`): the MCP opens it by itself when that needs no prompt (SSH key, active
+login), otherwise it answers with the command to run, and `connection.sh tunnel <name>` runs it so you type the
+credentials.
+
 ## Layout
 
 | Path | Contents |
